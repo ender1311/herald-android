@@ -179,7 +179,10 @@ object HeraldNotifications {
         val id = update.campaignId.hashCode()
         val now = System.currentTimeMillis()
         val endsAt = update.endsAtMillis
+        val seen = context.getSharedPreferences(LIVE_UPDATE_PREFS, Context.MODE_PRIVATE)
+        if (update.isStale(seen.getLong(update.campaignId, -1L).takeIf { it >= 0 })) return
         if (update.action == "end" || (endsAt != null && endsAt <= now)) {
+            seen.edit().putLong(update.campaignId, Long.MAX_VALUE).apply()
             manager.cancel(LIVE_UPDATE_TAG, id)
             return
         }
@@ -209,7 +212,11 @@ object HeraldNotifications {
             builder.setWhen(endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
         }
         manager.notify(LIVE_UPDATE_TAG, id, builder.build())
+        update.seq?.let { seen.edit().putLong(update.campaignId, it).apply() }
     }
+
+    /** Per campaign, the `seq` of the last Live Update shown (Long.MAX_VALUE once it ended). */
+    private const val LIVE_UPDATE_PREFS = "herald_live_updates"
 
     /** A tap opens the campaign's deep link in the app, as the iPhone widget does, else the app. */
     private fun liveUpdateIntent(context: Context, update: LiveUpdate, id: Int): PendingIntent? {

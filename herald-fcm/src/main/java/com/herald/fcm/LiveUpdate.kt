@@ -13,7 +13,12 @@ internal data class LiveUpdate(
     val progress: Float?,
     val endsAtMillis: Long?,
     val deeplink: String?,
+    /** When the server wrote this content (epoch ms); FCM may deliver updates out of order. */
+    val seq: Long? = null,
 ) {
+    /** A start or update older than the last one shown (or after the end, stored as Long.MAX_VALUE) is dropped. */
+    fun isStale(lastShown: Long?): Boolean = action != "end" && seq != null && lastShown != null && seq < lastShown
+
     companion object {
         private val ACTIONS = setOf("start", "update", "end")
 
@@ -30,6 +35,7 @@ internal data class LiveUpdate(
                 progress = data["progress"]?.toFloatOrNull()?.coerceIn(0f, 1f),
                 endsAtMillis = data["ends_at"]?.toLongOrNull()?.times(1000),
                 deeplink = data["deeplink"]?.takeIf { it.isNotBlank() },
+                seq = data["seq"]?.toLongOrNull(),
             )
         }
     }

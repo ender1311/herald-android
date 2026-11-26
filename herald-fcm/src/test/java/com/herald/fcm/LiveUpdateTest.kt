@@ -1,7 +1,9 @@
 package com.herald.fcm
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveUpdateTest {
@@ -14,12 +16,13 @@ class LiveUpdateTest {
         "progress" to "0.4",
         "ends_at" to "1795201200",
         "deeplink" to "app://plan",
+        "seq" to "1795190000000",
     )
 
     @Test
     fun readsTheServerPayload() {
         assertEquals(
-            LiveUpdate("start", "c1", "Plan", "Day 3", 0.4f, 1_795_201_200_000L, "app://plan"),
+            LiveUpdate("start", "c1", "Plan", "Day 3", 0.4f, 1_795_201_200_000L, "app://plan", 1_795_190_000_000L),
             LiveUpdate.fromData(start),
         )
     }
@@ -32,6 +35,20 @@ class LiveUpdateTest {
             LiveUpdate("end", "c1", null, null, null, null, null),
             LiveUpdate.fromData(mapOf("herald_type" to "live_update", "action" to "end", "campaign_id" to "c1")),
         )
+    }
+
+    @Test
+    fun anOlderStartOrUpdateIsStaleButAnEndNeverIs() {
+        val update = LiveUpdate.fromData(start + ("action" to "update") + ("seq" to "200"))!!
+        assertFalse(update.isStale(null))
+        assertFalse(update.isStale(200))
+        assertTrue(update.isStale(300))
+        // After the end (stored as Long.MAX_VALUE), a late start or update never comes back.
+        assertTrue(LiveUpdate.fromData(start + ("seq" to "100"))!!.isStale(Long.MAX_VALUE))
+        val end = LiveUpdate.fromData(mapOf("herald_type" to "live_update", "action" to "end", "campaign_id" to "c1", "seq" to "1"))!!
+        assertFalse(end.isStale(300))
+        // A message without seq (never sent by the server) is shown.
+        assertFalse(LiveUpdate.fromData(start - "seq")!!.isStale(300))
     }
 
     @Test
