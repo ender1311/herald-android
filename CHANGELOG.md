@@ -2,6 +2,15 @@
 
 Releases follow the policy on [Versioning and support](https://heraldsdk.com/docs/operations/versioning-and-support). iOS and Android share version numbers.
 
+## 0.7.0
+
+Not released yet.
+
+### Added
+
+- New module `herald-geofence` (depends on `herald-core` and `play-services-location` 21.3.0; adds no permissions). `Herald.enableGeofences()` (Java: `HeraldGeofence.enableGeofences(Herald.INSTANCE)`) downloads the app's geofence list (`GET /api/v1/sdk/geofences`, app key, ETag, cached) and registers all of them with `GeofencingClient` (an app has at most 100). Needs `ACCESS_FINE_LOCATION` and, on Android 10+, `ACCESS_BACKGROUND_LOCATION`, which the app declares and requests; without them the call logs a warning and does nothing. Crossings send `$geofence_enter` / `$geofence_exit` with `geofence_id` and `geofence_name`, at most one per geofence and direction every 5 minutes, and nothing while the SDK is off. The `geofences` remote setting set to `false` stops monitoring. `disableGeofences()` removes Herald's geofences.
+- `Herald.moduleConfig` (opt-in `@HeraldModuleApi`): the configured context, app key and endpoint for Herald's own modules. Not for apps.
+
 ## 0.6.0
 
 ### Added
