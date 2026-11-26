@@ -3,6 +3,7 @@ package com.herald.sdk
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -282,6 +283,19 @@ object Herald {
     fun isEnabled(context: Context): Boolean = isEnabled { StateStore.storageDir(context) }
 
     internal fun isEnabled(dir: () -> File): Boolean = enabledState ?: !StateStore.isDisabled(dir())
+
+    /**
+     * Whether Android may show Live Updates (Live Activity campaigns on Android) as promoted notifications, with a
+     * status bar chip and a place at the top of the lock screen: `NotificationManager.canPostPromotedNotifications()`.
+     * False below Android 16 (API 36), before [configure], or when the user turned it off for the app. herald-fcm
+     * still shows the Live Update as an ongoing notification then.
+     */
+    @JvmStatic
+    fun canPostLiveUpdates(): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        val manager = appContext?.getSystemService(NotificationManager::class.java) ?: return false
+        return manager.canPostPromotedNotifications()
+    }
 
     /**
      * false stops all collection, sending and message display until set back to true. Persisted. Turning it off

@@ -2,6 +2,19 @@
 
 Releases follow the policy on [Versioning and support](https://heraldsdk.com/docs/operations/versioning-and-support). iOS and Android share version numbers.
 
+## 0.7.0
+
+Not released yet.
+
+### Added
+
+- Live Updates: herald-fcm shows a Live Activity campaign (FCM data message with `herald_type` `live_update` and `action` start, update or end) as an ongoing notification that requests promotion (`android.requestPromotedOngoing`), with `Notification.ProgressStyle` and the percentage as status chip text (`setShortCriticalText`) on API 36+, a standard progress bar or countdown below, and `setTimeoutAfter` to its end. An update replaces it by the same id, an end cancels it, and a dismissed one is not reposted. A tap opens the campaign's deep link. herald-fcm's manifest adds `POST_PROMOTED_NOTIFICATIONS`.
+- `Herald.canPostLiveUpdates()`: `NotificationManager.canPostPromotedNotifications()`, false below API 36 or before `configure`.
+
+### Changed
+
+- herald-core and herald-fcm compile against API 36. Minimum stays API 26.
+
 ## 0.6.0
 
 ### Added
