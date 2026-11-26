@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class HeraldGeofenceTest {
     private val store = GeofenceItem("g1", "Store 12", 40.7, -74.0, 200f)
@@ -14,9 +16,22 @@ class HeraldGeofenceTest {
         val body = """{"data":{"enabled":true,"geofences":[{"id":"g1","name":"Store 12","latitude":40.7,"longitude":-74,"radiusMeters":200}]}}"""
         val list = GeofenceList.parse(body)
         assertEquals(GeofenceList(true, listOf(store)), list)
-        assertEquals(list, GeofenceList.parse(list!!.toJson()))
         assertEquals(false, GeofenceList.parse("""{"data":{"enabled":false,"geofences":[]}}""")?.enabled)
         assertNull(GeofenceList.parse("nope"))
+    }
+
+    @Test
+    fun theCacheIsKeptPerAppKeyAndDeletedOnForget() {
+        val file = File(Files.createTempDirectory("geo").toFile(), "herald/herald_geofences.json")
+        val cache = GeofenceCache(file)
+        cache.update("pk_a") { it.put("etag", "\"e1\"").put("lastEvents", org.json.JSONObject().put("g1:\$geofence_enter", 5L)) }
+        assertEquals("\"e1\"", cache.read("pk_a").getString("etag"))
+        assertEquals(5L, cache.read("pk_a").getJSONObject("lastEvents").getLong("g1:\$geofence_enter"))
+        // Another app key starts empty, so one key's list and history never leak into another's.
+        assertFalse(cache.read("pk_b").has("etag"))
+        cache.delete()
+        assertFalse(file.exists())
+        assertFalse(cache.read("pk_a").has("lastEvents"))
     }
 
     @Test

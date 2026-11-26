@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -19,8 +18,8 @@ import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.herald.sdk.Herald
 import com.herald.sdk.HeraldModuleApi
-import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -44,21 +43,10 @@ internal data class GeofenceItem(val id: String, val name: String, val latitude:
 
 /** The `data` of a `GET /api/v1/sdk/geofences` 200: the list, and whether the app's "Geofences" SDK setting is on. */
 internal data class GeofenceList(val enabled: Boolean, val geofences: List<GeofenceItem>) {
-    fun toJson(): String = JSONObject().put("enabled", enabled).put(
-        "geofences",
-        JSONArray(
-            geofences.map {
-                JSONObject().put("id", it.id).put("name", it.name).put("latitude", it.latitude)
-                    .put("longitude", it.longitude).put("radiusMeters", it.radiusMeters.toDouble())
-            },
-        ),
-    ).toString()
-
     companion object {
-        /** A 200 body `{ "data": { … } }`, or the cached `data` itself; null when unreadable. */
+        /** A 200 body `{ "data": { … } }` (cached as received); null when unreadable. */
         fun parse(body: String): GeofenceList? = runCatching {
-            val json = JSONObject(body)
-            val data = json.optJSONObject("data") ?: json
+            val data = JSONObject(body).getJSONObject("data")
             val items = data.getJSONArray("geofences")
             GeofenceList(
                 data.getBoolean("enabled"),
@@ -68,6 +56,36 @@ internal data class GeofenceList(val enabled: Boolean, val geofences: List<Geofe
                 },
             )
         }.getOrNull()
+    }
+}
+
+/**
+ * What the module keeps on the device, `{ appKey, etag, body, lastEvents }`: the last list as received (for offline
+ * launches) and the rate limit's times. It lives in `noBackupFilesDir/herald` with the core's files, so Auto Backup
+ * never copies the crossing history.
+ */
+internal class GeofenceCache(private val file: File) {
+    /** The stored record for [appKey]; a record for another key counts as none. */
+    @Synchronized
+    fun read(appKey: String): JSONObject = runCatching { JSONObject(file.readText()) }.getOrNull()
+        ?.takeIf { it.optString("appKey") == appKey } ?: JSONObject().put("appKey", appKey)
+
+    @Synchronized
+    fun update(appKey: String, change: (JSONObject) -> Unit) {
+        val json = read(appKey).also(change)
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(json.toString())
+        }.onFailure { Log.e("HeraldGeofence", "Could not save the geofence cache", it) }
+    }
+
+    @Synchronized
+    fun delete() {
+        file.delete()
+    }
+
+    companion object {
+        fun of(context: Context) = GeofenceCache(File(context.noBackupFilesDir, "herald/herald_geofences.json"))
     }
 }
 
@@ -84,7 +102,6 @@ internal object GeofenceMonitor {
     /** Play Services monitors at most 100 geofences per app; the console allows 100 per app. */
     const val LIMIT = 100
     private const val TAG = "HeraldGeofence"
-    private const val PREFS = "herald_geofence"
 
     @OptIn(HeraldModuleApi::class)
     fun enable() {
@@ -94,26 +111,27 @@ internal object GeofenceMonitor {
             return
         }
         val context = config.context
-        if (!Herald.isEnabled(context)) return
+        if (!Herald.isEnabled(context)) return forget(context)
         if (!hasPermission(context)) {
             Log.w(TAG, "enableGeofences: needs fine and background location permission, which the app must request")
             return
         }
-        val prefs = prefs(context)
-        if (prefs.getString("appKey", null) != config.appKey) prefs.edit().clear().putString("appKey", config.appKey).apply()
-        cached(prefs)?.let { apply(context, it) }
+        val cache = GeofenceCache.of(context)
+        val stored = cache.read(config.appKey)
+        stored.optString("body").takeIf { it.isNotEmpty() }?.let(GeofenceList::parse)?.let { apply(context, it) }
         thread(isDaemon = true, name = "herald-geofence") {
             // A network error or any status but 200 keeps the cached list.
             val connection = runCatching { URL("${config.endpoint}/api/v1/sdk/geofences").openConnection() as HttpURLConnection }.getOrNull()
                 ?: return@thread
             try {
                 connection.setRequestProperty("x-herald-app-key", config.appKey)
-                prefs.getString("etag", null)?.let { connection.setRequestProperty("If-None-Match", it) }
+                stored.optString("etag").takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("If-None-Match", it) }
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 15_000
                 if (connection.responseCode != 200) return@thread
-                val list = GeofenceList.parse(connection.inputStream.bufferedReader().readText()) ?: return@thread
-                prefs.edit().putString("etag", connection.getHeaderField("ETag")).putString("list", list.toJson()).apply()
+                val body = connection.inputStream.bufferedReader().readText()
+                val list = GeofenceList.parse(body) ?: return@thread
+                cache.update(config.appKey) { it.put("etag", connection.getHeaderField("ETag")).put("body", body) }
                 apply(context, list)
             } catch (e: Exception) {
                 Log.i(TAG, "Geofence fetch failed (${e.javaClass.simpleName}); keeping the cached list")
@@ -125,8 +143,17 @@ internal object GeofenceMonitor {
 
     @OptIn(HeraldModuleApi::class)
     fun disable() {
-        val context = Herald.moduleConfig?.context ?: return
+        Herald.moduleConfig?.context?.let(::removeAll)
+    }
+
+    private fun removeAll(context: Context) {
         LocationServices.getGeofencingClient(context).removeGeofences(pendingIntent(context))
+    }
+
+    /** The SDK is off (`setEnabled(false)` / `wipeData()`): stop watching and delete what the module stored. */
+    private fun forget(context: Context) {
+        removeAll(context)
+        GeofenceCache.of(context).delete()
     }
 
     private fun hasPermission(context: Context): Boolean {
@@ -163,22 +190,22 @@ internal object GeofenceMonitor {
         return PendingIntent.getBroadcast(context, 0, Intent(context, GeofenceReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
     }
 
-    private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    private fun cached(prefs: SharedPreferences): GeofenceList? = prefs.getString("list", null)?.let(GeofenceList::parse)
-
     /** A transition Play Services reported: rate-limited, then tracked with the geofence's name from the cached list. */
+    @OptIn(HeraldModuleApi::class)
     fun crossed(context: Context, requestId: String, event: String, now: Long = System.currentTimeMillis()) {
-        if (!requestId.startsWith(PREFIX) || !Herald.isEnabled(context)) return
-        val prefs = prefs(context)
-        val list = cached(prefs)?.takeIf { it.enabled } ?: return
+        if (!requestId.startsWith(PREFIX)) return
+        if (!Herald.isEnabled(context)) return forget(context)
+        val appKey = Herald.moduleConfig?.appKey ?: return
+        val cache = GeofenceCache.of(context)
+        val stored = cache.read(appKey)
+        val list = GeofenceList.parse(stored.optString("body"))?.takeIf { it.enabled } ?: return
         val id = requestId.removePrefix(PREFIX)
         val key = "$id:$event"
-        val stored = runCatching { JSONObject(prefs.getString("lastEvents", "{}")!!) }.getOrDefault(JSONObject())
-        val last = stored.keys().asSequence().associateWith { stored.getLong(it) }
+        val times = stored.optJSONObject("lastEvents") ?: JSONObject()
+        val last = times.keys().asSequence().associateWith { times.getLong(it) }
         if (!GeofenceRateLimit.allows(key, now, last)) return
         val kept = last.filterValues { now - it < GeofenceRateLimit.INTERVAL_MS } + (key to now)
-        prefs.edit().putString("lastEvents", JSONObject(kept).toString()).apply()
+        cache.update(appKey) { it.put("lastEvents", JSONObject(kept)) }
         val name = list.geofences.firstOrNull { it.id == id }?.name ?: ""
         Herald.track(event, mapOf("geofence_id" to id, "geofence_name" to name))
         Herald.flush()
