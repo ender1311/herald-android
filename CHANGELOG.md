@@ -2,6 +2,14 @@
 
 Releases follow the policy on [Versioning and support](https://heraldsdk.com/docs/operations/versioning-and-support). iOS and Android share version numbers.
 
+## 0.7.0
+
+Not released yet.
+
+### Added
+
+- Push stories in herald-fcm: a Herald data message with `herald_story` (2 to 10 pages of `image_url`, `title`, `subtitle`, `deeplink`) shows as a notification with the page's image, title and subtitle and Previous and Next buttons, which redraw the same notification (`HeraldStoryReceiver`, not exported). A tap opens the page's deep link and logs a push open and a `button` interaction `herald_story_page_<index>`. Rename the buttons with the string resources `herald_story_previous` and `herald_story_next`.
+
 ## 0.6.0
 
 ### Added
