@@ -136,13 +136,16 @@ object HeraldNotifications {
         }.take(MAX_ACTIONS)
     }
 
-    /** Parses [KEY_STORY]; empty unless at least 2 pages have an https image, a title and a subtitle (at most 10 kept). */
+    /**
+     * Parses [KEY_STORY]: invalid pages (no https image, empty title or subtitle) dropped, then at most 10 kept; empty
+     * unless at least 2 remain. The iOS SDK uses the same rules, so page indices match across platforms.
+     */
     internal fun parseStory(json: String?): List<HeraldStoryPage> {
         if (json.isNullOrBlank()) return emptyList()
         val array = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
         val pages = (0 until array.length()).mapNotNull { i ->
             val item = array.optJSONObject(i) ?: return@mapNotNull null
-            val image = item.optString("image_url").takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+            val image = item.optString("image_url").takeIf { it.startsWith("https://", ignoreCase = true) } ?: return@mapNotNull null
             val title = item.optString("title").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val subtitle = item.optString("subtitle").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val deeplink = if (item.isNull("deeplink")) null else item.optString("deeplink").takeIf { it.isNotBlank() }
@@ -189,7 +192,8 @@ object HeraldNotifications {
                 setOnClickPendingIntent(button, pending)
             }
         }
-        val open = payload.copy(deeplink = current.deeplink ?: payload.deeplink)
+        // A page without a link opens the app, not the first page's link (the push's own deeplink is page 1's).
+        val open = payload.copy(deeplink = current.deeplink)
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(smallIcon(context))
             .setContentTitle(current.title)

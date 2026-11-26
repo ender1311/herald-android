@@ -28,7 +28,8 @@ class HeraldNotificationsTest {
             {"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a","deeplink":"lumen://one"},
             {"image_url":"http://x.co/2.jpg","title":"B","subtitle":"b"},
             {"image_url":"https://x.co/3.jpg","title":"C","subtitle":"c"},
-            {"image_url":"https://x.co/4.jpg","title":"","subtitle":"d"}
+            {"image_url":"https://x.co/4.jpg","title":"","subtitle":"d"},
+            {"image_url":"https://x.co/5.jpg","title":"E","subtitle":""}
         ]"""
         val pages = HeraldNotifications.parseStory(json)
         assertEquals(listOf("A", "C"), pages.map { it.title })
