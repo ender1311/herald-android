@@ -103,6 +103,12 @@ object Herald {
     @Volatile
     private var appContext: Context? = null
 
+    /** What [configure] was given, for Herald's own modules (herald-geofence); null before it runs. */
+    @HeraldModuleApi
+    @Volatile
+    var moduleConfig: HeraldModuleConfig? = null
+        private set
+
     @Volatile
     private var options = HeraldOptions()
     private var flushTicker: Job? = null
@@ -124,6 +130,7 @@ object Herald {
      */
     @JvmStatic
     @JvmOverloads
+    @OptIn(HeraldModuleApi::class)
     fun configure(context: Context, appKey: String, endpoint: String, options: HeraldOptions = HeraldOptions()) {
         guard("configure") {
             synchronized(this) {
@@ -132,6 +139,7 @@ object Herald {
                 this.options = options
                 val app = context.applicationContext
                 appContext = app
+                moduleConfig = HeraldModuleConfig(app, appKey, endpoint.trimEnd('/'))
                 val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "herald-sdk").apply { isDaemon = true } }
                     .asCoroutineDispatcher()
                 val handler = CoroutineExceptionHandler { _, e -> HeraldLog.error("Herald internal error", e) }

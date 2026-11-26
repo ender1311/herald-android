@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No location permissions here: the app declares and requests ACCESS_FINE_LOCATION and ACCESS_BACKGROUND_LOCATION
+     itself. The SDK never asks for them. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="com.herald.geofence.GeofenceReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
