@@ -10,5 +10,9 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Previous and Next on a push story re-render the notification. -->
+        <receiver
+            android:name="com.herald.fcm.HeraldStoryReceiver"
+            android:exported="false" />
     </application>
 </manifest>

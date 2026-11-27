@@ -10,7 +10,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.widget.RemoteViews
 import androidx.annotation.DrawableRes
 import com.google.firebase.messaging.RemoteMessage
 import com.herald.sdk.Herald
@@ -22,6 +25,9 @@ import java.net.URL
 
 /** One action button on a Herald notification. */
 data class HeraldNotificationAction(val id: String, val title: String, val deeplink: String?)
+
+/** One page of a Herald push story. */
+data class HeraldStoryPage(val imageUrl: String, val title: String, val subtitle: String, val deeplink: String?)
 
 /**
  * Shows Herald pushes as system notifications. Taps open the app's launch activity with the Herald
@@ -36,7 +42,17 @@ object HeraldNotifications {
     /** Data key for the notification channel id; the FCM `android.notification.channel_id` also works. */
     const val KEY_CHANNEL_ID = "herald_channel_id"
 
+    /**
+     * Data key with a push story's pages: a JSON array of `{"image_url", "title", "subtitle", "deeplink"?}`. A tap
+     * opens the page shown, logged as a button tap with the id `herald_story_page_<index>` (from 0).
+     */
+    const val KEY_STORY = "herald_story"
+    const val STORY_PAGE_ACTION_PREFIX = "herald_story_page_"
+    internal const val EXTRA_STORY_DATA = "herald_story_data"
+    internal const val EXTRA_STORY_PAGE = "herald_story_page"
+
     private const val MAX_ACTIONS = 3
+    private const val MAX_STORY_PAGES = 10
     private const val IMAGE_TIMEOUT_MS = 5_000
     /** Whole download, so a slow-drip server cannot hold onMessageReceived past FCM's window. */
     private const val IMAGE_DEADLINE_MS = 8_000L
@@ -85,6 +101,10 @@ object HeraldNotifications {
         // The app turned Herald off: its pushes are consumed but never shown.
         if (!Herald.isEnabled(context)) return true
         try {
+            if (parseStory(message.data[KEY_STORY]).isNotEmpty()) {
+                showStory(context, message.data, 0)
+                return true
+            }
             val channel = message.data[KEY_CHANNEL_ID] ?: message.notification?.channelId
             show(context, payload, parseActions(message.data[KEY_ACTIONS]), channel)
         } catch (e: Exception) {
@@ -116,12 +136,88 @@ object HeraldNotifications {
         }.take(MAX_ACTIONS)
     }
 
+    /**
+     * Parses [KEY_STORY]: invalid pages (no https image, empty title or subtitle) dropped, then at most 10 kept; empty
+     * unless at least 2 remain. The iOS SDK uses the same rules, so page indices match across platforms.
+     */
+    internal fun parseStory(json: String?): List<HeraldStoryPage> {
+        if (json.isNullOrBlank()) return emptyList()
+        val array = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val pages = (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val image = item.optString("image_url").takeIf { it.startsWith("https://", ignoreCase = true) } ?: return@mapNotNull null
+            val title = item.optString("title").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val subtitle = item.optString("subtitle").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val deeplink = if (item.isNull("deeplink")) null else item.optString("deeplink").takeIf { it.isNotBlank() }
+            HeraldStoryPage(image, title, subtitle, deeplink)
+        }.take(MAX_STORY_PAGES)
+        return if (pages.size >= 2) pages else emptyList()
+    }
+
+    /**
+     * Shows page [page] of the story in [data] (an FCM data map with [KEY_STORY]): its image, title and subtitle,
+     * Previous and Next (which call this again through [HeraldStoryReceiver] under the same notification id), and
+     * a tap that opens the page's link.
+     */
+    internal fun showStory(context: Context, data: Map<String, String>, page: Int) {
+        val payload = payloadOf(data, null) ?: return
+        val pages = parseStory(data[KEY_STORY]).takeIf { it.isNotEmpty() } ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!manager.areNotificationsEnabled()) return
+        val channel = channelFor(context, manager, data[KEY_CHANNEL_ID])
+        val notificationId = notificationIdOf(payload)
+        val index = page.coerceIn(0, pages.size - 1)
+        val current = pages[index]
+        val image = downloadImage(current.imageUrl)
+
+        val views = RemoteViews(context.packageName, R.layout.herald_story).apply {
+            setTextViewText(R.id.herald_story_title, current.title)
+            setTextViewText(R.id.herald_story_subtitle, current.subtitle)
+            if (image != null) setImageViewBitmap(R.id.herald_story_image, image)
+            setViewVisibility(R.id.herald_story_image, if (image != null) View.VISIBLE else View.GONE)
+            for ((button, target, slot) in listOf(Triple(R.id.herald_story_previous, index - 1, 1), Triple(R.id.herald_story_next, index + 1, 2))) {
+                if (target !in pages.indices) {
+                    setViewVisibility(button, View.GONE)
+                    continue
+                }
+                val turn = Intent(context, HeraldStoryReceiver::class.java)
+                    .putExtra(EXTRA_STORY_DATA, Bundle().apply { data.forEach { (k, v) -> putString(k, v) } })
+                    .putExtra(EXTRA_STORY_PAGE, target)
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    notificationId * 4 + slot,
+                    turn,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                setOnClickPendingIntent(button, pending)
+            }
+        }
+        // A page without a link opens the app, not the first page's link (the push's own deeplink is page 1's).
+        val open = payload.copy(deeplink = current.deeplink)
+        val builder = Notification.Builder(context, channel)
+            .setSmallIcon(smallIcon(context))
+            .setContentTitle(current.title)
+            .setContentText(current.subtitle)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomBigContentView(views)
+            .setContentIntent(openIntent(context, open, notificationId, 0, "$STORY_PAGE_ACTION_PREFIX$index") ?: return)
+        image?.let(builder::setLargeIcon)
+        manager.notify(TAG, notificationId, builder.build())
+    }
+
+    private fun channelFor(context: Context, manager: NotificationManager, channelId: String?): String =
+        channelId?.takeIf { manager.getNotificationChannel(it) != null }
+            ?: DEFAULT_CHANNEL_ID.also { createDefaultChannel(context) }
+
+    private fun notificationIdOf(payload: HeraldPushPayload) = (payload.decisionId ?: payload.messageId ?: "").hashCode()
+
     private fun show(context: Context, payload: HeraldPushPayload, actions: List<HeraldNotificationAction>, channelId: String?) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
-        val channel = channelId?.takeIf { manager.getNotificationChannel(it) != null }
-            ?: DEFAULT_CHANNEL_ID.also { createDefaultChannel(context) }
-        val notificationId = (payload.decisionId ?: payload.messageId ?: "").hashCode()
+        val channel = channelFor(context, manager, channelId)
+        val notificationId = notificationIdOf(payload)
 
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(smallIcon(context))

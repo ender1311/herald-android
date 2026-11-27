@@ -23,6 +23,25 @@ class HeraldNotificationsTest {
     }
 
     @Test
+    fun parsesStoryPagesWithHttpsImages() {
+        val json = """[
+            {"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a","deeplink":"lumen://one"},
+            {"image_url":"http://x.co/2.jpg","title":"B","subtitle":"b"},
+            {"image_url":"https://x.co/3.jpg","title":"C","subtitle":"c"},
+            {"image_url":"https://x.co/4.jpg","title":"","subtitle":"d"},
+            {"image_url":"https://x.co/5.jpg","title":"E","subtitle":""}
+        ]"""
+        val pages = HeraldNotifications.parseStory(json)
+        assertEquals(listOf("A", "C"), pages.map { it.title })
+        assertEquals("lumen://one", pages[0].deeplink)
+        assertNull(pages[1].deeplink)
+        // One valid page, bad JSON or nothing: no story (the push shows as usual).
+        assertTrue(HeraldNotifications.parseStory("""[{"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a"}]""").isEmpty())
+        assertTrue(HeraldNotifications.parseStory("{not json").isEmpty())
+        assertTrue(HeraldNotifications.parseStory(null).isEmpty())
+    }
+
+    @Test
     fun badActionsJsonIsIgnored() {
         assertTrue(HeraldNotifications.parseActions("{not json").isEmpty())
         assertTrue(HeraldNotifications.parseActions(null).isEmpty())
