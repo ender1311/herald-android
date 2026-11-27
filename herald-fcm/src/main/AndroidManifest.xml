@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets Android 16+ promote Herald Live Updates (status bar chip, top of the lock screen). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <application>
         <!-- Apps with their own FirebaseMessagingService remove this one (tools:node="remove") and call
              HeraldNotifications.handleRemoteMessage and Herald.setPushToken from theirs. -->

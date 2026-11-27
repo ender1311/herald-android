@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -22,6 +24,7 @@ import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.roundToInt
 
 /** One action button on a Herald notification. */
 data class HeraldNotificationAction(val id: String, val title: String, val deeplink: String?)
@@ -97,6 +100,17 @@ object HeraldNotifications {
     @JvmStatic
     fun handleRemoteMessage(context: Context, message: RemoteMessage): Boolean {
         if (Herald.handleRemoteMessage(message.data)) return true
+        LiveUpdate.fromData(message.data)?.let { update ->
+            // An end still clears a Live Update shown before the app turned Herald off.
+            if (update.action == "end" || Herald.isEnabled(context)) {
+                try {
+                    showLiveUpdate(context, update)
+                } catch (e: Exception) {
+                    Log.w("Herald", "Could not show Herald Live Update", e)
+                }
+            }
+            return true
+        }
         val payload = payloadOf(message.data, message.notification) ?: return false
         // The app turned Herald off: its pushes are consumed but never shown.
         if (!Herald.isEnabled(context)) return true
@@ -242,6 +256,71 @@ object HeraldNotifications {
 
     /** Tag for Herald notifications; `Herald.handleNotificationIntent` cancels by tag and id. */
     const val TAG = HeraldPushPayload.NOTIFICATION_TAG
+
+    /** Tag for Live Updates; the id is the campaign id's hash, so an update or end finds its notification. */
+    const val LIVE_UPDATE_TAG = "herald_live_update"
+
+    /** Notification.EXTRA_REQUEST_PROMOTED_ONGOING (public from API 36.1); the key NotificationCompat writes. */
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+
+    /**
+     * Posts, replaces or cancels a Live Update: an ongoing notification that asks to be promoted (Android 16's
+     * status bar chip and top of the lock screen) and times out at its end. A progress bar uses ProgressStyle on
+     * API 36+; a countdown counts down to the end. Google's promotion rules hold: ongoing, a title, no custom
+     * views, not colorized, and Herald's default channel is not IMPORTANCE_MIN.
+     */
+    private fun showLiveUpdate(context: Context, update: LiveUpdate) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val id = update.campaignId.hashCode()
+        val now = System.currentTimeMillis()
+        val endsAt = update.endsAtMillis
+        val seen = context.getSharedPreferences(LIVE_UPDATE_PREFS, Context.MODE_PRIVATE)
+        if (update.isStale(seen.getLong(update.campaignId, -1L).takeIf { it >= 0 })) return
+        if (update.action == "end" || (endsAt != null && endsAt <= now)) {
+            seen.edit().putLong(update.campaignId, Long.MAX_VALUE).apply()
+            manager.cancel(LIVE_UPDATE_TAG, id)
+            return
+        }
+        // A Live Update the person dismissed is not reposted: an update only replaces one still showing.
+        if (update.action == "update" && manager.activeNotifications.none { it.tag == LIVE_UPDATE_TAG && it.id == id }) return
+        if (!manager.areNotificationsEnabled()) return
+        createDefaultChannel(context)
+
+        val builder = Notification.Builder(context, DEFAULT_CHANNEL_ID)
+            .setSmallIcon(smallIcon(context))
+            .setContentTitle(update.title)
+            .setContentText(update.body)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        liveUpdateIntent(context, update, id)?.let(builder::setContentIntent)
+        if (endsAt != null) builder.setTimeoutAfter(endsAt - now)
+        val progress = update.progress
+        if (progress != null) {
+            val percent = (progress * 100).roundToInt()
+            if (Build.VERSION.SDK_INT >= 36) {
+                builder.setStyle(Notification.ProgressStyle().setProgress(percent)).setShortCriticalText("$percent%")
+            } else {
+                builder.setProgress(100, percent, false)
+            }
+        } else if (endsAt != null) {
+            builder.setWhen(endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+        }
+        manager.notify(LIVE_UPDATE_TAG, id, builder.build())
+        update.seq?.let { seen.edit().putLong(update.campaignId, it).apply() }
+    }
+
+    /** Per campaign, the `seq` of the last Live Update shown (Long.MAX_VALUE once it ended). */
+    private const val LIVE_UPDATE_PREFS = "herald_live_updates"
+
+    /** A tap opens the campaign's deep link in the app, as the iPhone widget does, else the app. */
+    private fun liveUpdateIntent(context: Context, update: LiveUpdate, id: Int): PendingIntent? {
+        val intent = update.deeplink?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(context.packageName) }
+            ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: return null
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
 
     private fun openIntent(
         context: Context,
