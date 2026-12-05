@@ -65,6 +65,17 @@ class BannerTest {
     }
 
     @Test
+    fun aRejectedImpressionIsNotRememberedAsSeen() {
+        core.debugLoadMessages(fixture("messages.json"))
+        val bad = h.banners.value.first().copy(id = "b_bad", decisionId = "d".repeat(201))
+        core.logBannerImpression(bad)
+        core.flush()
+        assertEquals(emptyList<JSONObject>(), interactions())
+        val seen = JSONObject(java.io.File(h.dir, com.herald.sdk.internal.StateStore.FILE_NAME).readText()).getJSONArray("impressedCardIds")
+        assertEquals(false, (0 until seen.length()).any { seen.getString(it) == "b_bad" })
+    }
+
+    @Test
     fun syncsAgainAfterThirtyMinutesInTheForeground() {
         core.syncMessages()
         assertEquals(1, h.transport.gets.size)

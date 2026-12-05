@@ -951,15 +951,21 @@ internal class HeraldCore(
         return card
     }
 
-    private fun logInteraction(messageId: String, kind: String, action: String, decisionId: String?, buttonId: String? = null) {
-        Validation.length("messageId", messageId, 1, Validation.MAX_MESSAGE_ID)?.let { return reject("interaction", it) }
-        if (buttonId != null) Validation.length("buttonId", buttonId, 1, Validation.MAX_MESSAGE_ID)?.let { return reject("interaction", it) }
+    /** Queues an interaction; false when the ids break server limits (nothing is queued). Same rule as iOS. */
+    private fun logInteraction(messageId: String, kind: String, action: String, decisionId: String?, buttonId: String? = null): Boolean {
         val decision = decisionId?.takeIf { it.isNotEmpty() }
-        if (decision != null) Validation.length("decisionId", decision, 1, Validation.MAX_MESSAGE_ID)?.let { return reject("interaction", it) }
+        val problem = Validation.length("messageId", messageId, 1, Validation.MAX_MESSAGE_ID)
+            ?: buttonId?.let { Validation.length("buttonId", it, 1, Validation.MAX_MESSAGE_ID) }
+            ?: decision?.let { Validation.length("decisionId", it, 1, Validation.MAX_MESSAGE_ID) }
+        if (problem != null) {
+            reject("interaction", problem)
+            return false
+        }
         enqueue("interaction") {
             put("messageId", messageId).put("kind", kind).put("action", action)
                 .putOpt("decisionId", decision).putOpt("buttonId", buttonId)
         }
+        return true
     }
 
     // endregion
@@ -970,8 +976,7 @@ internal class HeraldCore(
     fun logBannerImpression(banner: Banner) {
         if (!state.enabled) return
         ensureSession(clock())
-        if (banner.id in state.impressedCardIds) return
-        logInteraction(banner.id, "banner", "impression", banner.decisionId)
+        if (banner.id in state.impressedCardIds || !logInteraction(banner.id, "banner", "impression", banner.decisionId)) return
         state.impressedCardIds.add(banner.id)
         state.save()
     }

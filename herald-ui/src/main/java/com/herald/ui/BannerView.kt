@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,13 +24,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.herald.sdk.Banner
 import com.herald.sdk.Herald
 
 /**
  * The banner Herald picked for this person in [placement] (a key from Settings › Placements, such as `"home_top"`),
- * or nothing at all (zero size) when there is none. Size the slot with [modifier].
+ * or nothing at all (zero size) when there is none. [height] is the slot's height while a banner shows; null sizes it
+ * to the content.
  *
  * It logs an impression when it appears (once per banner per session) and a click when tapped; the click then goes
  * to [onClick], which by default opens the banner's url with `Herald.openUrl`. Colors and text styles come from
@@ -39,12 +42,13 @@ import com.herald.sdk.Herald
 fun BannerView(
     placement: String,
     modifier: Modifier = Modifier,
+    height: Dp? = null,
     onClick: (Banner) -> Unit = { banner -> banner.url?.let(Herald::openUrl) },
 ) {
     Herald.banners.collectAsState().value // recomposes when banners change
     val banner = Herald.banner(placement) ?: return
     LaunchedEffect(banner.id) { Herald.logImpression(banner) }
-    BannerContent(banner, modifier) {
+    BannerContent(banner, if (height != null) modifier.height(height) else modifier) {
         Herald.logClick(banner)
         onClick(banner)
     }
