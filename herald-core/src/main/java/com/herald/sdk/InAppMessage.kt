@@ -9,6 +9,10 @@ enum class InAppMessageType(internal val wire: String) {
     HTML("html"),
     /** Questions in [InAppContent.survey]. */
     SURVEY("survey"),
+    /** Onboarding pages in [InAppContent.screens]. */
+    SCREENS("screens"),
+    /** A bubble pointing at the view the app registered under [InAppContent.tooltipAnchor]. */
+    TOOLTIP("tooltip"),
 }
 
 enum class TriggerType(internal val wire: String) {
@@ -56,7 +60,27 @@ data class InAppContent(
     val credit: MediaCredit? = null,
     /** The questions of a [InAppMessageType.SURVEY] message. */
     val survey: InAppSurvey? = null,
+    /** The pages of a [InAppMessageType.SCREENS] message. */
+    val screens: InAppScreens? = null,
+    /** The anchor ID of a [InAppMessageType.TOOLTIP] message ([header], [body] and [buttons] hold its text and button). */
+    val tooltipAnchor: String? = null,
 )
+
+/** [NEXT] on the last page finishes the flow. */
+enum class ScreensAction(internal val wire: String) {
+    NEXT("next"), CLOSE("close"), DEEPLINK("deeplink"), PUSH_PERMISSION("push_permission"),
+}
+
+/** [url] is the deep link of a [ScreensAction.DEEPLINK] button. */
+data class ScreensButton(val id: String, val text: String, val action: ScreensAction, val url: String? = null)
+
+data class ScreensPage(val imageUrl: String?, val title: String, val body: String?, val buttons: List<ScreensButton>)
+
+/**
+ * Onboarding screens: 1 to 6 full-screen pages swiped in order. The default view sends `screens_viewed`,
+ * `screens_button_tapped` and `screens_completed` with `messageId` = [id] (the campaign).
+ */
+data class InAppScreens(val id: String, val pages: List<ScreensPage>, val skippable: Boolean)
 
 /**
  * Answers: NPS 0 to 10 and RATING 1 to 5 as numbers, SINGLE_CHOICE and TEXT as strings, MULTIPLE_CHOICE as a list of

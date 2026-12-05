@@ -19,4 +19,7 @@
         <item quantity="one">%d star</item>
         <item quantity="other">%d stars</item>
     </plurals>
+    <string name="herald_screens_skip">Skip</string>
+    <string name="herald_screens_progress">Page %1$d of %2$d</string>
+    <string name="herald_tooltip_got_it">Got it</string>
 </resources>

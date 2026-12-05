@@ -74,6 +74,12 @@ class HeraldInAppPresenter @JvmOverloads constructor(
         if (activity !is ComponentActivity || activity.isFinishing || activity.isDestroyed) return false
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
         val decor = activity.window?.decorView as? ViewGroup ?: return false
+        val anchor = message.content.tooltipAnchor
+        if (message.type == InAppMessageType.TOOLTIP && anchor != null && TooltipAnchors.bounds(anchor) == null) {
+            // Stays pending; registerAnchor retries it.
+            TooltipAnchors.waiting += anchor
+            return false
+        }
         current = Session(activity, decor, message, callbacks)
         return true
     }
@@ -252,4 +258,6 @@ private fun defaultContent(type: InAppMessageType): InAppMessageContent = when (
     InAppMessageType.FULL -> { message, actions -> FullScreenMessageView(message, actions, LocalHeraldTheme.current) }
     InAppMessageType.HTML -> { message, actions -> HtmlMessageView(message, actions, LocalHeraldTheme.current) }
     InAppMessageType.SURVEY -> { message, actions -> SurveyMessageView(message, actions, LocalHeraldTheme.current) }
+    InAppMessageType.SCREENS -> { message, actions -> ScreensMessageView(message, actions, LocalHeraldTheme.current) }
+    InAppMessageType.TOOLTIP -> { message, actions -> TooltipMessageView(message, actions, LocalHeraldTheme.current) }
 }

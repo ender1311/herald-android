@@ -10,7 +10,11 @@ import com.herald.sdk.InAppContent
 import com.herald.sdk.InAppMessage
 import com.herald.sdk.InAppMessageType
 import com.herald.sdk.InAppStyle
+import com.herald.sdk.InAppScreens
 import com.herald.sdk.InAppSurvey
+import com.herald.sdk.ScreensAction
+import com.herald.sdk.ScreensButton
+import com.herald.sdk.ScreensPage
 import com.herald.sdk.InAppTrigger
 import com.herald.sdk.MediaCredit
 import com.herald.sdk.PropertyFilter
@@ -108,9 +112,13 @@ internal object MessageParser {
             videoPosterUrl = c.str("videoPosterUrl"),
             credit = c.obj("credit")?.let(::parseCredit),
             survey = c.obj("survey")?.let(::parseSurvey),
+            screens = c.obj("screens")?.let(::parseScreens),
+            tooltipAnchor = c.obj("tooltip")?.str("anchor")?.takeIf { it.isNotEmpty() },
         )
         if (type == InAppMessageType.HTML && content.html == null) return null
         if (type == InAppMessageType.SURVEY && content.survey == null) return null
+        if (type == InAppMessageType.SCREENS && content.screens == null) return null
+        if (type == InAppMessageType.TOOLTIP && content.tooltipAnchor == null) return null
         val s = o.obj("style") ?: JSONObject()
         return InAppMessage(
             id = id,
@@ -145,6 +153,27 @@ internal object MessageParser {
         if (questions.isEmpty()) return null
         val thanks = s.obj("thankYou")?.let { t -> t.str("title")?.let { SurveyThankYou(it, t.str("body")) } }
         return InAppSurvey(id = s.str("id") ?: return null, key = s.str("key") ?: return null, questions = questions, thankYou = thanks)
+    }
+
+    /** Strict, as on iOS: an unknown button action, a deep link button without a URL or no pages voids the screens. */
+    private fun parseScreens(s: JSONObject): InAppScreens? {
+        val list = s.arr("pages") ?: return null
+        val pages = (0 until list.length()).map { i ->
+            val p = list.optJSONObject(i) ?: return null
+            val buttons = p.arr("buttons")?.let { a ->
+                (0 until a.length()).map { j ->
+                    val b = a.optJSONObject(j) ?: return null
+                    val action = b.obj("action") ?: return null
+                    val type = enumOf<ScreensAction>(action.str("type")) { it.wire } ?: return null
+                    val url = action.str("value")
+                    if (type == ScreensAction.DEEPLINK && url == null) return null
+                    ScreensButton(id = b.str("id") ?: return null, text = b.str("text") ?: return null, action = type, url = url)
+                }
+            } ?: emptyList()
+            ScreensPage(imageUrl = p.str("imageUrl"), title = p.str("title") ?: return null, body = p.str("body"), buttons = buttons)
+        }
+        if (pages.isEmpty()) return null
+        return InAppScreens(id = s.str("id") ?: return null, pages = pages, skippable = s.bool("skippable") ?: false)
     }
 
     private fun parseTrigger(t: JSONObject): InAppTrigger? {
