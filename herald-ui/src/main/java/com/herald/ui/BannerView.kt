@@ -55,7 +55,7 @@ fun BannerView(
  * body, and a trailing button. A button when the banner has a url.
  */
 @Composable
-fun BannerContent(banner: Banner, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun BannerContent(banner: Banner, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val theme = LocalHeraldTheme.current
     val colors = theme.colors()
     val shape = RoundedCornerShape(theme.cornerRadius)
