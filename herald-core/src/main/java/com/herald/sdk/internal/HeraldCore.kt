@@ -10,6 +10,7 @@ import com.herald.sdk.HeraldPreferencesException
 import com.herald.sdk.InAppDisplayDecision
 import com.herald.sdk.InAppMessage
 import com.herald.sdk.InAppMessageDelegate
+import com.herald.sdk.InAppMessageType
 import com.herald.sdk.SubscriptionChannel
 import com.herald.sdk.SubscriptionState
 import com.herald.sdk.TriggerType
@@ -93,6 +94,12 @@ internal class HeraldCore(
     /** Asks for the current push token again (herald-fcm fetches it and calls [setPushToken]). Set by the facade. */
     var requestPushToken: (() -> Unit)? = null
     private var clickedOnScreen = false
+
+    /**
+     * Tooltips the presenter refused (their anchor isn't on screen): skipped so other pending messages can show, and
+     * offered again on [showNext] (which `registerAnchor` calls) or the next foreground.
+     */
+    internal val waitingTooltipIds = mutableSetOf<String>()
     private var foreground = false
     private var sessionTriggerDue = false
     private var pushOpenTriggerDue = false
@@ -195,6 +202,7 @@ internal class HeraldCore(
             state.save()
         }
         foreground = true
+        waitingTooltipIds.clear()
         if (lifecycle) {
             if (opened) recordLifecycle("${'$'}app_opened") { put("from_push", openedFromPush) }
             recordLifecycle("${'$'}app_foreground")
@@ -958,7 +966,10 @@ internal class HeraldCore(
     }
 
     /** Shows the highest-priority pending message now, ignoring the minimum interval (the delegate is still asked). */
-    fun showNext(): Boolean = showPendingIfPossible(ignoringInterval = true)
+    fun showNext(): Boolean {
+        waitingTooltipIds.clear()
+        return showPendingIfPossible(ignoringInterval = true)
+    }
 
     /**
      * Offers the highest-priority pending message (ties: the oldest) when one may show now; otherwise it stays
@@ -974,7 +985,7 @@ internal class HeraldCore(
             state.undeliveredIds.retainAll(pending.map { it.id }.toSet())
             state.save()
         }
-        val message = engine.best(pending) ?: return false
+        val message = engine.best(pending.filter { it.id !in waitingTooltipIds }) ?: return false
         if (!ignoringInterval && !engine.intervalElapsed()) {
             scheduleShowRetry?.invoke(engine.intervalRemainingMs())
             return false
@@ -1030,6 +1041,10 @@ internal class HeraldCore(
         if (message.id !in state.undeliveredIds) {
             state.undeliveredIds.add(message.id)
             state.save()
+        }
+        if (message.type == InAppMessageType.TOOLTIP) {
+            waitingTooltipIds.add(message.id)
+            showPendingIfPossible()
         }
     }
 

@@ -401,6 +401,10 @@ object Herald {
         }
     }
 
+    /** For Herald's own modules (herald-ui): this install has shown the notification permission prompt before. */
+    @HeraldModuleApi
+    fun pushPermissionRequested(context: Context): Boolean = AndroidDeviceContext.pushPermissionMarker(context).exists()
+
     /** The FCM registration token. */
     @JvmStatic
     fun setPushToken(token: String) = submit { it.setPushToken(token) }

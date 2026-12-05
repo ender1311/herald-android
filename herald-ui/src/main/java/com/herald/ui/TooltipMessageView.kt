@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -76,7 +79,6 @@ internal object TooltipAnchors {
 @Composable
 fun TooltipMessageView(message: InAppMessage, actions: InAppMessageActions, theme: HeraldTheme) {
     val colors = messageColors(message.style, theme)
-    val anchor = TooltipAnchors.bounds(message.content.tooltipAnchor ?: "") ?: Rect()
     val density = LocalDensity.current
     var originY by remember { mutableStateOf(0f) }
     var originX by remember { mutableStateOf(0f) }
@@ -85,6 +87,12 @@ fun TooltipMessageView(message: InAppMessage, actions: InAppMessageActions, them
             .onGloballyPositioned { originX = it.boundsInWindow().left; originY = it.boundsInWindow().top }
             .pointerInput(Unit) { detectTapGestures { actions.dismiss() } },
     ) {
+        // Read on every layout: a view that left the screen after the tooltip showed closes it.
+        val anchor = TooltipAnchors.bounds(message.content.tooltipAnchor ?: "")
+        if (anchor == null) {
+            LaunchedEffect(Unit) { actions.dismiss() }
+            return@BoxWithConstraints
+        }
         with(density) {
             val top = (anchor.top - originY).toDp()
             val bottom = (anchor.bottom - originY).toDp()
@@ -93,6 +101,8 @@ fun TooltipMessageView(message: InAppMessage, actions: InAppMessageActions, them
             val width = minOf(300.dp, maxWidth - theme.spacing * 2)
             val left = (midX - width / 2).coerceIn(theme.spacing, maxWidth - width - theme.spacing)
             val tip = (midX - left).coerceIn(16.dp, width - 16.dp)
+            // Scrolls when large text makes it taller than the room beside the anchor.
+            val room = (if (below) maxHeight - bottom - 24.dp else top - 24.dp).coerceAtLeast(120.dp)
             Column(
                 Modifier.width(width)
                     .offset(x = left)
@@ -105,6 +115,8 @@ fun TooltipMessageView(message: InAppMessage, actions: InAppMessageActions, them
                     Modifier.fillMaxWidth()
                         .shadow(8.dp, RoundedCornerShape(colors.cornerRadius))
                         .background(colors.background, RoundedCornerShape(colors.cornerRadius))
+                        .heightIn(max = room)
+                        .verticalScroll(rememberScrollState())
                         .padding(theme.spacing),
                 ) {
                     message.content.header?.let {

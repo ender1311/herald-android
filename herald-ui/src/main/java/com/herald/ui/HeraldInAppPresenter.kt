@@ -3,6 +3,7 @@ package com.herald.ui
 import android.app.Activity
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -133,6 +134,18 @@ class HeraldInAppPresenter @JvmOverloads constructor(
             setContent { Host() }
         }
 
+        /** What goes on the decor: the message, wrapped for a tooltip so a tap on its anchor reaches the app. */
+        private val root: View = if (message.type != InAppMessageType.TOOLTIP) view else object : FrameLayout(activity) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                val anchor = message.content.tooltipAnchor?.let(TooltipAnchors::bounds)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && anchor != null && anchor.contains(ev.x.toInt(), ev.y.toInt())) {
+                    dismiss()
+                    return false
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply { addView(view) }
+
         init {
             val params = if (blocking) {
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -151,7 +164,7 @@ class HeraldInAppPresenter @JvmOverloads constructor(
                     child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
             }
-            decor.addView(view, params)
+            decor.addView(root, params)
             attached += this
             activity.onBackPressedDispatcher.addCallback(activity, back)
             activity.lifecycle.addObserver(lifecycleObserver)
@@ -245,7 +258,7 @@ class HeraldInAppPresenter @JvmOverloads constructor(
             back.remove()
             activity.lifecycle.removeObserver(lifecycleObserver)
             hiddenSiblings.forEach { (child, previous) -> child.importantForAccessibility = previous }
-            decor.removeView(view)
+            decor.removeView(root)
             attached -= this
             if (current === this) current = null
         }

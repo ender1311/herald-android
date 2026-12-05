@@ -1,6 +1,12 @@
 package com.herald.ui
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.herald.sdk.Herald
+import com.herald.sdk.HeraldModuleApi
 import com.herald.sdk.InAppMessage
 import com.herald.sdk.ScreensAction
 import com.herald.sdk.ScreensButton
@@ -84,8 +91,9 @@ fun ScreensMessageView(message: InAppMessage, actions: InAppMessageActions, them
                 finish(completed = last)
             }
             ScreensAction.PUSH_PERMISSION -> {
-                // The system prompt shows over the next page; Herald reads the answer on resume.
-                activity?.let(Herald::requestPushAuthorization)
+                // The system prompt (or the app's notification settings) shows over the next page; Herald reads the
+                // answer on resume.
+                activity?.let(::askForPush)
                 advance(index)
             }
         }
@@ -145,5 +153,27 @@ fun ScreensMessageView(message: InAppMessage, actions: InAppMessageActions, them
                 Text(stringResource(R.string.herald_screens_skip), style = theme.typography.button, color = colors.text)
             }
         }
+    }
+}
+
+/**
+ * Notifications are off and the system prompt can't turn them on: below Android 13, already granted (switched off in
+ * settings), or denied for good (asked before and no rationale to show).
+ */
+internal fun needsNotificationSettings(sdkInt: Int, enabled: Boolean, granted: Boolean, askedBefore: Boolean, rationale: Boolean): Boolean =
+    !enabled && (sdkInt < 33 || granted || (askedBefore && !rationale))
+
+@OptIn(HeraldModuleApi::class)
+private fun askForPush(activity: Activity) {
+    val enabled = activity.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() ?: true
+    val granted = Build.VERSION.SDK_INT < 33 ||
+        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    val rationale = Build.VERSION.SDK_INT >= 33 && activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+    if (needsNotificationSettings(Build.VERSION.SDK_INT, enabled, granted, Herald.pushPermissionRequested(activity), rationale)) {
+        activity.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+        )
+    } else {
+        Herald.requestPushAuthorization(activity)
     }
 }
