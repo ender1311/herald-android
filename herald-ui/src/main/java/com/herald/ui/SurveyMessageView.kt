@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -152,9 +153,10 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.button,
                 contentColor = colors.buttonText,
-                // Disabled: the same fill at 40% with the label at 60%, readable in light and dark (as on iOS).
+                // Disabled: the fill at 40% with the label in the card's text color at 60%, at least 3:1 in light and
+                // dark (as on iOS).
                 disabledContainerColor = colors.button.copy(alpha = 0.4f),
-                disabledContentColor = colors.buttonText.copy(alpha = 0.6f),
+                disabledContentColor = colors.text.copy(alpha = 0.6f),
             ),
         ) { Text(label, style = theme.typography.button) }
     }
@@ -253,67 +255,87 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                 }
                 CloseButton(colors.text, actions)
             }
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = pad, end = pad, bottom = theme.spacing),
-                verticalArrangement = Arrangement.spacedBy(theme.spacing),
-            ) {
-                if (thanking && thanks != null) {
-                    Text(withAppName(thanks.title, appName), style = theme.typography.title, color = colors.text, modifier = heading)
-                    thanks.body?.let { Text(withAppName(it, appName), style = theme.typography.body, color = colors.text) }
-                    return@Column
-                }
-                Text(prompt, style = theme.typography.title, color = colors.text, modifier = heading)
-                when (q.type) {
-                    SurveyQuestionType.NPS -> {
-                        // 0-5, then 6-10 centered under it; every cell the same width.
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val gap = 6.dp
-                            val cell = (maxWidth - gap * 5) / 6
-                            val big = LocalDensity.current.fontScale > 1.3f
-                            val style = if (big) theme.typography.body.copy(fontSize = theme.typography.body.fontSize * 0.7f) else theme.typography.body
-                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                                for (row in listOf(0..5, 6..10)) {
-                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
-                                        for (n in row) Choice("$n", number == n, Modifier.width(cell).fillMaxHeight(), center = true, textStyle = style) { number = n }
+            val scroll = rememberScrollState()
+            Box(Modifier.weight(1f, fill = false)) {
+                Column(
+                    Modifier.verticalScroll(scroll).padding(start = pad, end = pad, bottom = theme.spacing),
+                    verticalArrangement = Arrangement.spacedBy(theme.spacing),
+                ) {
+                    if (thanking && thanks != null) {
+                        Text(withAppName(thanks.title, appName), style = theme.typography.title, color = colors.text, modifier = heading)
+                        thanks.body?.let { Text(withAppName(it, appName), style = theme.typography.body, color = colors.text) }
+                        return@Column
+                    }
+                    Text(prompt, style = theme.typography.title, color = colors.text, modifier = heading)
+                    when (q.type) {
+                        SurveyQuestionType.NPS -> {
+                            // 0-5, then 6-10 centered under it; every cell the same width.
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val gap = 6.dp
+                                val cell = (maxWidth - gap * 5) / 6
+                                val big = LocalDensity.current.fontScale > 1.3f
+                                val style = if (big) theme.typography.body.copy(fontSize = theme.typography.body.fontSize * 0.7f) else theme.typography.body
+                                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                                    for (row in listOf(0..5, 6..10)) {
+                                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                                            for (n in row) Choice("$n", number == n, Modifier.width(cell).fillMaxHeight(), center = true, textStyle = style) { number = n }
+                                        }
+                                    }
+                                }
+                            }
+                            val notLikely = stringResource(R.string.herald_survey_not_likely)
+                            val veryLikely = stringResource(R.string.herald_survey_very_likely)
+                            if (LocalDensity.current.fontScale > 1.3f) {
+                                // Stacked (left, then right aligned) at large text sizes, like iOS.
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(notLikely, style = theme.typography.caption, color = colors.text)
+                                    Text(veryLikely, style = theme.typography.caption, color = colors.text, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(notLikely, style = theme.typography.caption, color = colors.text)
+                                    Text(veryLikely, style = theme.typography.caption, color = colors.text, textAlign = TextAlign.End)
+                                }
+                            }
+                        }
+                        SurveyQuestionType.RATING -> {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                for (n in 1..5) {
+                                    val label = pluralStringResource(R.plurals.herald_survey_stars, n, n)
+                                    Box(
+                                        Modifier.size(48.dp).selectable(selected = number == n, role = Role.RadioButton) { number = n }.semantics { contentDescription = label },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // Outlined when unselected, as on iOS.
+                                        StarShape(filled = n <= (number ?: 0), color = colors.button)
                                     }
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(R.string.herald_survey_not_likely), style = theme.typography.caption, color = colors.text)
-                            Text(stringResource(R.string.herald_survey_very_likely), style = theme.typography.caption, color = colors.text, textAlign = TextAlign.End)
-                        }
-                    }
-                    SurveyQuestionType.RATING -> {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            for (n in 1..5) {
-                                val label = pluralStringResource(R.plurals.herald_survey_stars, n, n)
-                                Box(
-                                    Modifier.size(48.dp).selectable(selected = number == n, role = Role.RadioButton) { number = n }.semantics { contentDescription = label },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    // Outlined when unselected, as on iOS.
-                                    StarShape(filled = n <= (number ?: 0), color = colors.button)
+                        SurveyQuestionType.SINGLE_CHOICE, SurveyQuestionType.MULTIPLE_CHOICE -> {
+                            for (c in q.choices) {
+                                Choice(withAppName(c, appName), c in picked, Modifier.fillMaxWidth(), multiple = q.type == SurveyQuestionType.MULTIPLE_CHOICE) {
+                                    picked = when {
+                                        q.type == SurveyQuestionType.SINGLE_CHOICE -> setOf(c)
+                                        c in picked -> picked - c
+                                        else -> picked + c
+                                    }
                                 }
                             }
                         }
+                        SurveyQuestionType.TEXT -> TextBox(prompt)
+                        SurveyQuestionType.APP_RATING -> if (askingFeedback) TextBox(feedback)
                     }
-                    SurveyQuestionType.SINGLE_CHOICE, SurveyQuestionType.MULTIPLE_CHOICE -> {
-                        for (c in q.choices) {
-                            Choice(withAppName(c, appName), c in picked, Modifier.fillMaxWidth(), multiple = q.type == SurveyQuestionType.MULTIPLE_CHOICE) {
-                                picked = when {
-                                    q.type == SurveyQuestionType.SINGLE_CHOICE -> setOf(c)
-                                    c in picked -> picked - c
-                                    else -> picked + c
-                                }
-                            }
-                        }
-                    }
-                    SurveyQuestionType.TEXT -> TextBox(prompt)
-                    SurveyQuestionType.APP_RATING -> if (askingFeedback) TextBox(feedback)
+                }
+                // A fade at the bottom while more content is below.
+                if (scroll.canScrollForward) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp)
+                            .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = 0f), colors.background))),
+                    )
                 }
             }
-            Column(Modifier.padding(start = pad, end = pad, bottom = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(start = pad, end = pad, top = 12.dp, bottom = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (thanking && thanks != null) {
                     Primary(stringResource(R.string.herald_survey_done)) { actions.dismiss() }
                     return@Column
