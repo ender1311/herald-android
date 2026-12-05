@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resumeWithException
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
@@ -268,6 +270,31 @@ object Herald {
     /** Location the app chose to share. The SDK never reads location itself. */
     @JvmStatic
     fun setLocation(latitude: Double, longitude: Double) = submit { it.setLocation(latitude, longitude) }
+
+    // Preferences
+
+    /**
+     * The signed-in person's message preferences, for an in-app preference screen. Throws
+     * [HeraldPreferencesException.NotIdentified] before [identify].
+     */
+    @JvmStatic
+    suspend fun getPreferences(): HeraldPreferences = HeraldPreferences.parse(preferences(null, false))
+
+    /**
+     * Turns a category on or off on a channel for the signed-in person. [category] is a key from [getPreferences]
+     * or "*" (every category); [channel] is "push", "email", "sms" or "*" (every channel). Herald never sends a
+     * category on a channel the person turned off (transactional messages always go).
+     */
+    @JvmStatic
+    suspend fun setPreference(category: String, channel: String, enabled: Boolean) {
+        preferences(HeraldPreferences.OptOut(category, channel), enabled)
+    }
+
+    private suspend fun preferences(change: HeraldPreferences.OptOut?, enabled: Boolean): String =
+        suspendCancellableCoroutine { continuation ->
+            val sent = trySubmit { core -> continuation.resumeWith(runCatching { core.preferences(change, enabled) }) }
+            if (!sent) continuation.resumeWithException(HeraldPreferencesException.NotConfigured())
+        }
 
     // Delivery and privacy
 

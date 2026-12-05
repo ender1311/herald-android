@@ -5,6 +5,8 @@ import com.herald.sdk.ContentCard
 import com.herald.sdk.ExternalPushCategory
 import com.herald.sdk.DeviceDataCollection
 import com.herald.sdk.HeraldOptions
+import com.herald.sdk.HeraldPreferences
+import com.herald.sdk.HeraldPreferencesException
 import com.herald.sdk.InAppDisplayDecision
 import com.herald.sdk.InAppMessage
 import com.herald.sdk.InAppMessageDelegate
@@ -788,6 +790,29 @@ internal class HeraldCore(
         }
         lastSyncPushAt = now
         syncMessages()
+    }
+
+    /**
+     * GET (no [change]) or PUT one change on `/api/v1/sdk/preferences` for the current user; the response body.
+     * Throws [HeraldPreferencesException] (no user, or a non-2xx answer) or an IOException.
+     */
+    fun preferences(change: HeraldPreferences.OptOut?, enabled: Boolean = false): String {
+        val uid = state.userId ?: throw HeraldPreferencesException.NotIdentified()
+        val headers = buildMap {
+            put("x-herald-app-key", appKey)
+            state.userToken?.let { put("x-herald-user-token", it) }
+            if (change != null) put("Content-Type", "application/json")
+        }
+        val request = if (change == null) {
+            HttpRequest("GET", "$endpoint/api/v1/sdk/preferences?userId=${encode(uid)}", headers)
+        } else {
+            val item = JSONObject().put("category", change.category).put("channel", change.channel).put("enabled", enabled)
+            val body = JSONObject().put("userId", uid).put("preferences", JSONArray().put(item))
+            HttpRequest("PUT", "$endpoint/api/v1/sdk/preferences", headers, body.toString())
+        }
+        val response = transport.execute(request)
+        if (response.status !in 200..299) throw HeraldPreferencesException.Http(response.status)
+        return response.body
     }
 
     /**
