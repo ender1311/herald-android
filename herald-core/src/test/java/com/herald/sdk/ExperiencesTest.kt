@@ -14,15 +14,15 @@ import org.junit.Test
 class ExperiencesTest {
     @Test
     fun `decodes valid entries and skips malformed ones`() {
-        val payload = MessageParser.parse(fixture("messages-experiences.json"))!!
-        assertEquals(listOf("onboarding_flow", "paywall_layout"), payload.experiences.keys.sorted())
+        val experiences = MessageParser.parse(fixture("messages-experiences.json"))!!.experiences!!
+        assertEquals(listOf("onboarding_flow", "paywall_layout"), experiences.keys.sorted())
         assertEquals(
             ExperienceVariant("B", mapOf("steps" to 1, "skippable" to true, "title" to "Welcome")),
-            payload.experiences["onboarding_flow"],
+            experiences["onboarding_flow"],
         )
-        assertEquals(emptyMap<String, Any?>(), payload.experiences["paywall_layout"]!!.value)
-        // A body without experiences (an older server) parses to none.
-        assertEquals(emptyMap<String, ExperienceVariant>(), MessageParser.parse(fixture("messages.json"))!!.experiences)
+        assertEquals(emptyMap<String, Any?>(), experiences["paywall_layout"]!!.value)
+        // A body without experiences (an older server, the TypeScript route) has none to apply.
+        assertNull(MessageParser.parse(fixture("messages.json"))!!.experiences)
     }
 
     @Test
@@ -43,6 +43,28 @@ class ExperiencesTest {
         assertEquals(1, h.experiences.value["onboarding_flow"]?.value?.get("steps"))
 
         relaunched.reset()
+        assertEquals(emptyMap<String, ExperienceVariant>(), h.experiences.value)
+    }
+
+    @Test
+    fun `a body without experiences keeps the cached values and an explicit map replaces them`() {
+        val h = CoreHarness()
+        var body = "messages-experiences.json"
+        h.transport.messagesResponse = { HttpResponse(200, emptyMap(), fixture(body)) }
+        val core = h.newCore()
+        core.syncMessages()
+        body = "messages.json"
+        core.syncMessages()
+        assertEquals("B", h.experiences.value["onboarding_flow"]?.variant)
+        // Kept across a relaunch too, though the cached body no longer has them.
+        h.experiences.value = emptyMap()
+        h.newCore()
+        assertEquals("B", h.experiences.value["onboarding_flow"]?.variant)
+
+        h.transport.messagesResponse = {
+            HttpResponse(200, emptyMap(), """{"data":{"syncedAt":null,"contentCards":[],"inAppMessages":[],"experiences":{}}}""")
+        }
+        core.syncMessages()
         assertEquals(emptyMap<String, ExperienceVariant>(), h.experiences.value)
     }
 

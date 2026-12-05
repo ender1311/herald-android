@@ -147,6 +147,7 @@ internal class HeraldCore(
         ensureDeviceId()
         heraldId.value = state.heraldId
         state.messagesBody?.let(MessageParser::parse)?.let(::apply)
+        experiences.value = state.experiencesJson?.let { runCatching { MessageParser.parseExperiences(JSONObject(it)) }.getOrNull() } ?: emptyMap()
         if (state.enabled && this.options.trackLifecycleEvents) recordAppVersion(freshInstall) // the remote-applied options
     }
 
@@ -356,6 +357,7 @@ internal class HeraldCore(
         // lastShown stays: display history is keyed per user and only wipeData clears it.
         state.undeliveredIds.clear()
         engine.messages = emptyList()
+        state.experiencesJson = null
         experiences.value = emptyMap()
         state.impressedCardIds.clear()
         allBanners = emptyList()
@@ -910,7 +912,12 @@ internal class HeraldCore(
         // Cached cards stay hidden while the SDK is disabled.
         publishCards(if (!state.enabled) emptyList() else payload.contentCards.filter { !it.dismissed && it.id !in state.dismissedCardIds })
         engine.messages = payload.inAppMessages
-        experiences.value = payload.experiences
+        // Only a body that carries `experiences` replaces them; one without (older server) keeps the cached values.
+        payload.experiences?.takeIf { it != experiences.value }?.let { e ->
+            experiences.value = e
+            state.experiencesJson = toJsonValue(e.mapValues { (_, v) -> mapOf("variant" to v.variant, "value" to v.value) }).toString()
+            state.save()
+        }
         val ids = payload.inAppMessages.map { it.id }.toSet()
         if (state.undeliveredIds.retainAll(ids)) state.save()
     }

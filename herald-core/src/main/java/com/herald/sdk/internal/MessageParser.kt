@@ -32,8 +32,11 @@ internal data class MessagesPayload(
     val contentCards: List<ContentCard>,
     val inAppMessages: List<InAppMessage>,
     val banners: List<Banner> = emptyList(),
-    /** Experience key → the person's variant; a malformed entry is skipped. */
-    val experiences: Map<String, ExperienceVariant> = emptyMap(),
+    /**
+     * Experience key → the person's variant; a malformed entry is skipped. Null when the body has no `experiences`
+     * (an older server or the TypeScript route): the cached values stay.
+     */
+    val experiences: Map<String, ExperienceVariant>? = null,
 )
 
 /** One experience as the server assigned it: `{ "variant": "B", "value": { … } }`. */
@@ -49,13 +52,12 @@ internal object MessageParser {
             contentCards = parseEach(data.arr("contentCards"), ::parseCard),
             inAppMessages = parseEach(data.arr("inAppMessages"), ::parseInApp),
             banners = parseEach(data.arr("banners"), ::parseBanner),
-            experiences = parseExperiences(data.obj("experiences")),
+            experiences = data.obj("experiences")?.let(::parseExperiences),
         )
     }
 
-    private fun parseExperiences(o: JSONObject?): Map<String, ExperienceVariant> {
-        if (o == null) return emptyMap()
-        return o.keys().asSequence().mapNotNull { key ->
+    fun parseExperiences(o: JSONObject): Map<String, ExperienceVariant> =
+        o.keys().asSequence().mapNotNull { key ->
             val entry = o.optJSONObject(key)
             val variant = entry?.str("variant")
             val value = entry?.obj("value")
@@ -66,7 +68,6 @@ internal object MessageParser {
                 key to ExperienceVariant(variant, value.toMap())
             }
         }.toMap()
-    }
 
     private fun <T> parseEach(array: JSONArray?, parse: (JSONObject) -> T?): List<T> {
         if (array == null) return emptyList()

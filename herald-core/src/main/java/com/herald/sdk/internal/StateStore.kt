@@ -30,6 +30,8 @@ internal class StateStore(private val file: File) {
     var lastActivity: Long = 0
     var etag: String? = null
     var messagesBody: String? = null
+    /** The `experiences` object of the last sync that carried one (JSON), kept apart from [messagesBody]. */
+    var experiencesJson: String? = null
     val dismissedCardIds: MutableSet<String> = mutableSetOf()
     val lastShown: MutableMap<String, Long> = mutableMapOf()
     /** Triggered in-app messages not shown yet, oldest first (persisted key kept from the first release). */
@@ -74,6 +76,7 @@ internal class StateStore(private val file: File) {
             .put("lastActivity", lastActivity)
             .putOpt("etag", etag)
             .putOpt("messagesBody", messagesBody)
+            .putOpt("experiencesJson", experiencesJson)
             .put("dismissedCardIds", JSONArray(dismissedCardIds.toList()))
             .put("lastShown", JSONObject(lastShown.toMap()))
             .put("undeliveredIds", JSONArray(undeliveredIds.toList()))
@@ -147,6 +150,7 @@ internal class StateStore(private val file: File) {
             lastActivity = json.num("lastActivity")?.toLong() ?: 0
             etag = json.str("etag")
             messagesBody = json.str("messagesBody")
+            experiencesJson = json.str("experiencesJson")
             userTokenRequired = json.optBoolean("userTokenRequired", false)
             heraldId = json.str("heraldId")
             appVersion = json.str("appVersion")
