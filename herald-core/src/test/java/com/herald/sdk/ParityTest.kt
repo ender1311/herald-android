@@ -237,4 +237,41 @@ class ParityTest {
         core.trackPurchase("p", 1.0, "usd", 1, emptyMap())
         assertEquals("USD", queued().last().event.getString("currency"))
     }
+
+    // Surveys (SurveyTests.swift testAnswersSendAnEventAndSetAttributes)
+
+    @Test
+    fun surveyAnswersSendAnEventAndSetAttributes() {
+        val survey = InAppSurvey(
+            id = "camp1", key = "member_pulse", thankYou = null,
+            questions = listOf(
+                SurveyQuestion("nps", SurveyQuestionType.NPS, "Recommend us?"),
+                SurveyQuestion("why", SurveyQuestionType.MULTIPLE_CHOICE, "Why?", listOf("A", "B")),
+            ),
+        )
+        val message = InAppMessage(
+            id = "m1", type = InAppMessageType.SURVEY, priority = 0,
+            trigger = InAppTrigger(TriggerType.SESSION_START, null, emptyList()), reEligibility = ReEligibility(ReEligibilityMode.ONCE, null),
+            expiresAt = null, content = InAppContent(null, null, null, emptyList(), null, null, null, survey = survey),
+            style = InAppStyle(null, null, null, null, null), decisionId = null,
+        )
+        for ((question, answer) in listOf("nps" to 9, "why" to listOf("A", "B"))) {
+            val (properties, attributes) = Herald.surveyAnswer(message, question, answer)!!
+            core.track("survey_answered", properties)
+            core.setAttributes(attributes)
+        }
+        val events = queued().filter { it.event.getString("type") != "session_start" }
+        val answers = events.filter { it.event.optString("name") == "survey_answered" }.map { it.event.getJSONObject("properties").toString() }
+        assertEquals(
+            listOf("""{"surveyId":"camp1","questionId":"nps","answer":9}""", """{"surveyId":"camp1","questionId":"why","answer":["A","B"]}"""),
+            answers,
+        )
+        val attributes = events.filter { it.event.getString("type") == "attributes" }.map { a ->
+            val o = a.event.getJSONObject("attributes")
+            o.keys().asSequence().associateWith { o.get(it).toString() }
+        }
+        assertEquals(listOf(mapOf("survey.member_pulse.nps" to "9", "nps_score" to "9"), mapOf("survey.member_pulse.why" to """["A","B"]""")), attributes)
+        val modal = message.copy(content = message.content.copy(survey = null))
+        assertEquals(null, Herald.surveyAnswer(modal, "nps", 9))
+    }
 }

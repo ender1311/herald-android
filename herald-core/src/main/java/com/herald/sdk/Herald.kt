@@ -535,10 +535,17 @@ object Herald {
      */
     @JvmStatic
     fun logSurveyAnswer(message: InAppMessage, questionId: String, answer: Any) {
-        val survey = message.content.survey ?: return
-        track("survey_answered", mapOf("surveyId" to survey.id, "questionId" to questionId, "answer" to answer))
+        val (properties, attributes) = surveyAnswer(message, questionId, answer) ?: return
+        track("survey_answered", properties)
+        setAttributes(attributes)
+    }
+
+    /** The `survey_answered` properties and the attributes one answer sets; null for a message without a survey. */
+    internal fun surveyAnswer(message: InAppMessage, questionId: String, answer: Any): Pair<Map<String, Any?>, Map<String, Any?>>? {
+        val survey = message.content.survey ?: return null
         val nps = survey.questions.firstOrNull { it.key == questionId }?.type == SurveyQuestionType.NPS
-        setAttributes(mapOf("survey.${survey.key}.$questionId" to answer) + if (nps) mapOf("nps_score" to answer) else emptyMap())
+        return mapOf("surveyId" to survey.id, "questionId" to questionId, "answer" to answer) to
+            (mapOf("survey.${survey.key}.$questionId" to answer) + if (nps) mapOf("nps_score" to answer) else emptyMap())
     }
 
     /**

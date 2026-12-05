@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -122,13 +127,21 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
     }
 
     @Composable
-    fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, center: Boolean = false, role: Role = Role.RadioButton, onClick: () -> Unit) {
+    fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, center: Boolean = false, multiple: Boolean = false, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(8.dp)
+        // Multiple choice reads as checkboxes, everything else as radio buttons (TalkBack).
+        val pick = if (multiple) {
+            Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
+        } else {
+            Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        }
         Box(
             modifier
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(shape)
                 .background(if (selected) colors.button else colors.background)
-                .selectable(selected = selected, role = role, onClick = onClick)
+                .border(1.dp, if (selected) colors.button else colors.text.copy(alpha = 0.3f), shape)
+                .then(pick)
                 .padding(horizontal = 12.dp),
             contentAlignment = if (center) Alignment.Center else Alignment.CenterStart,
         ) {
@@ -177,7 +190,7 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
             ) {
                 val thanks = survey.thankYou
                 if (thanking && thanks != null) {
-                    Text(thanks.title, style = theme.typography.title, color = colors.text, modifier = Modifier.semantics(properties = headerSemantics))
+                    Text(thanks.title, style = theme.typography.title, color = colors.text, modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
                     thanks.body?.let { Text(it, style = theme.typography.body, color = colors.text) }
                     Primary(stringResource(R.string.herald_survey_done)) { actions.dismiss() }
                     return@Column
@@ -190,7 +203,13 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                 }
                 val feedback = stringResource(R.string.herald_survey_feedback)
                 val prompt = if (askingFeedback) feedback else withAppName(q.prompt, appName(context))
-                Text(prompt, style = theme.typography.title, color = colors.text, modifier = Modifier.padding(end = 24.dp).semantics(properties = headerSemantics))
+                Text(
+                    prompt,
+                    style = theme.typography.title,
+                    color = colors.text,
+                    // A polite live region: TalkBack reads each new question as it appears, like iOS's screenChanged.
+                    modifier = Modifier.padding(end = 24.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                )
                 when (q.type) {
                     SurveyQuestionType.NPS -> {
                         for (row in listOf(0..5, 6..10)) {
@@ -221,8 +240,7 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                     }
                     SurveyQuestionType.SINGLE_CHOICE, SurveyQuestionType.MULTIPLE_CHOICE -> {
                         for (c in q.choices) {
-                            val role = if (q.type == SurveyQuestionType.MULTIPLE_CHOICE) Role.Checkbox else Role.RadioButton
-                            Choice(c, c in picked, Modifier.fillMaxWidth(), role = role) {
+                            Choice(c, c in picked, Modifier.fillMaxWidth(), multiple = q.type == SurveyQuestionType.MULTIPLE_CHOICE) {
                                 picked = when {
                                     q.type == SurveyQuestionType.SINGLE_CHOICE -> setOf(c)
                                     c in picked -> picked - c
