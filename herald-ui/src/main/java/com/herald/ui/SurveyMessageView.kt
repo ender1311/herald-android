@@ -8,6 +8,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +80,24 @@ private fun appName(context: Context): String {
     return context.packageManager.getApplicationLabel(info).toString()
 }
 
+/** A five-point star, filled or outlined (Material's core icons have no outlined star), like iOS's star / star.fill. */
+@Composable
+private fun StarShape(filled: Boolean, color: Color) {
+    Canvas(Modifier.size(26.dp)) {
+        val r = size.minDimension / 2
+        val path = Path()
+        for (i in 0 until 10) {
+            val radius = if (i % 2 == 0) r else r * 0.45f
+            val a = Math.toRadians(-90.0 + i * 36.0)
+            val x = center.x + radius * cos(a).toFloat()
+            val y = center.y + radius * sin(a).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, color, style = if (filled) Fill else Stroke(width = 2.dp.toPx()))
+    }
+}
+
 /** Opens Google Play's in-app review prompt; Play decides whether it shows. */
 private fun requestReview(activity: Activity) {
     val manager = ReviewManagerFactory.create(activity)
@@ -120,14 +152,23 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.button,
                 contentColor = colors.buttonText,
-                disabledContainerColor = colors.button.copy(alpha = 0.5f),
-                disabledContentColor = colors.buttonText.copy(alpha = 0.7f),
+                // Disabled: the same fill at 40% with the label at 60%, readable in light and dark (as on iOS).
+                disabledContainerColor = colors.button.copy(alpha = 0.4f),
+                disabledContentColor = colors.buttonText.copy(alpha = 0.6f),
             ),
         ) { Text(label, style = theme.typography.button) }
     }
 
     @Composable
-    fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, center: Boolean = false, multiple: Boolean = false, onClick: () -> Unit) {
+    fun Choice(
+        label: String,
+        selected: Boolean,
+        modifier: Modifier = Modifier,
+        center: Boolean = false,
+        multiple: Boolean = false,
+        textStyle: TextStyle = theme.typography.body,
+        onClick: () -> Unit,
+    ) {
         val shape = RoundedCornerShape(8.dp)
         // Multiple choice reads as checkboxes, everything else as radio buttons (TalkBack).
         val pick = if (multiple) {
@@ -142,10 +183,17 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                 .background(if (selected) colors.button else colors.background)
                 .border(1.dp, if (selected) colors.button else colors.text.copy(alpha = 0.3f), shape)
                 .then(pick)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = if (center) 2.dp else 12.dp, vertical = 12.dp),
             contentAlignment = if (center) Alignment.Center else Alignment.CenterStart,
         ) {
-            Text(label, style = theme.typography.body, color = if (selected) colors.buttonText else colors.text)
+            // NPS numbers stay on one line; options wrap.
+            Text(
+                label,
+                style = textStyle,
+                color = if (selected) colors.buttonText else colors.text,
+                maxLines = if (center) 1 else Int.MAX_VALUE,
+                softWrap = !center,
+            )
         }
     }
 
@@ -167,16 +215,29 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
         )
     }
 
+    val appName = appName(context)
+    val thanks = survey.thankYou
+    val q = survey.questions[index]
+    val last = index == survey.questions.lastIndex
+    val next = stringResource(if (last) R.string.herald_survey_submit else R.string.herald_survey_next)
+    val feedback = stringResource(R.string.herald_survey_feedback)
+    val prompt = if (askingFeedback) feedback else withAppName(q.prompt, appName)
+    // A polite live region: TalkBack reads each new question as it appears, like iOS's screenChanged.
+    val heading = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }
+    val pad = theme.spacing * 1.5f
+
     Box(
         Modifier
             .fillMaxSize()
             .background(theme.colors().scrim)
             .pointerInput(Unit) { detectTapGestures { actions.dismiss() } }
             .safeDrawingPadding()
-            .padding(theme.spacing * 1.5f),
+            .padding(pad),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        // The progress label shares the close button's row; the answers scroll at large text sizes while the header
+        // and the primary button stay put inside the card.
+        Column(
             Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
@@ -184,45 +245,44 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                 .background(colors.background)
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
+            Row(Modifier.fillMaxWidth().padding(start = pad, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (!thanking && survey.questions.size > 1) {
+                        Text(stringResource(R.string.herald_survey_progress, index + 1, survey.questions.size), style = theme.typography.caption, color = colors.text)
+                    }
+                }
+                CloseButton(colors.text, actions)
+            }
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(theme.spacing * 1.5f).padding(top = 32.dp),
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = pad, end = pad, bottom = theme.spacing),
                 verticalArrangement = Arrangement.spacedBy(theme.spacing),
             ) {
-                val thanks = survey.thankYou
                 if (thanking && thanks != null) {
-                    Text(thanks.title, style = theme.typography.title, color = colors.text, modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
-                    thanks.body?.let { Text(it, style = theme.typography.body, color = colors.text) }
-                    Primary(stringResource(R.string.herald_survey_done)) { actions.dismiss() }
+                    Text(withAppName(thanks.title, appName), style = theme.typography.title, color = colors.text, modifier = heading)
+                    thanks.body?.let { Text(withAppName(it, appName), style = theme.typography.body, color = colors.text) }
                     return@Column
                 }
-                val q = survey.questions[index]
-                val last = index == survey.questions.lastIndex
-                val next = stringResource(if (last) R.string.herald_survey_submit else R.string.herald_survey_next)
-                if (survey.questions.size > 1) {
-                    Text(stringResource(R.string.herald_survey_progress, index + 1, survey.questions.size), style = theme.typography.caption, color = colors.text)
-                }
-                val feedback = stringResource(R.string.herald_survey_feedback)
-                val prompt = if (askingFeedback) feedback else withAppName(q.prompt, appName(context))
-                Text(
-                    prompt,
-                    style = theme.typography.title,
-                    color = colors.text,
-                    // A polite live region: TalkBack reads each new question as it appears, like iOS's screenChanged.
-                    modifier = Modifier.padding(end = 24.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite },
-                )
+                Text(prompt, style = theme.typography.title, color = colors.text, modifier = heading)
                 when (q.type) {
                     SurveyQuestionType.NPS -> {
-                        for (row in listOf(0..5, 6..10)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (n in row) Choice("$n", number == n, Modifier.weight(1f), center = true) { number = n }
-                                if (row.last == 10) Box(Modifier.weight(1f))
+                        // 0-5, then 6-10 centered under it; every cell the same width.
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val gap = 6.dp
+                            val cell = (maxWidth - gap * 5) / 6
+                            val big = LocalDensity.current.fontScale > 1.3f
+                            val style = if (big) theme.typography.body.copy(fontSize = theme.typography.body.fontSize * 0.7f) else theme.typography.body
+                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                                for (row in listOf(0..5, 6..10)) {
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                                        for (n in row) Choice("$n", number == n, Modifier.width(cell).fillMaxHeight(), center = true, textStyle = style) { number = n }
+                                    }
+                                }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(R.string.herald_survey_not_likely), style = theme.typography.caption, color = colors.text)
-                            Text(stringResource(R.string.herald_survey_very_likely), style = theme.typography.caption, color = colors.text)
+                            Text(stringResource(R.string.herald_survey_very_likely), style = theme.typography.caption, color = colors.text, textAlign = TextAlign.End)
                         }
-                        Primary(next, enabled = number != null) { answer(q, number ?: 0) }
                     }
                     SurveyQuestionType.RATING -> {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -232,15 +292,15 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                                     Modifier.size(48.dp).selectable(selected = number == n, role = Role.RadioButton) { number = n }.semantics { contentDescription = label },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Star, contentDescription = null, tint = if (n <= (number ?: 0)) colors.button else colors.text.copy(alpha = 0.25f))
+                                    // Outlined when unselected, as on iOS.
+                                    StarShape(filled = n <= (number ?: 0), color = colors.button)
                                 }
                             }
                         }
-                        Primary(next, enabled = number != null) { answer(q, number ?: 0) }
                     }
                     SurveyQuestionType.SINGLE_CHOICE, SurveyQuestionType.MULTIPLE_CHOICE -> {
                         for (c in q.choices) {
-                            Choice(c, c in picked, Modifier.fillMaxWidth(), multiple = q.type == SurveyQuestionType.MULTIPLE_CHOICE) {
+                            Choice(withAppName(c, appName), c in picked, Modifier.fillMaxWidth(), multiple = q.type == SurveyQuestionType.MULTIPLE_CHOICE) {
                                 picked = when {
                                     q.type == SurveyQuestionType.SINGLE_CHOICE -> setOf(c)
                                     c in picked -> picked - c
@@ -248,18 +308,25 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                                 }
                             }
                         }
-                        Primary(next, enabled = picked.isNotEmpty()) {
-                            // Multiple choice keeps the author's order.
-                            val chosen = q.choices.filter { it in picked }
-                            answer(q, if (q.type == SurveyQuestionType.SINGLE_CHOICE) chosen.first() else chosen)
-                        }
                     }
-                    SurveyQuestionType.TEXT -> {
-                        TextBox(prompt)
-                        Primary(next, enabled = text.isNotBlank()) { answer(q, text.trim()) }
+                    SurveyQuestionType.TEXT -> TextBox(prompt)
+                    SurveyQuestionType.APP_RATING -> if (askingFeedback) TextBox(feedback)
+                }
+            }
+            Column(Modifier.padding(start = pad, end = pad, bottom = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (thanking && thanks != null) {
+                    Primary(stringResource(R.string.herald_survey_done)) { actions.dismiss() }
+                    return@Column
+                }
+                when (q.type) {
+                    SurveyQuestionType.NPS, SurveyQuestionType.RATING -> Primary(next, enabled = number != null) { answer(q, number ?: 0) }
+                    SurveyQuestionType.SINGLE_CHOICE, SurveyQuestionType.MULTIPLE_CHOICE -> Primary(next, enabled = picked.isNotEmpty()) {
+                        // Multiple choice keeps the author's order.
+                        val chosen = q.choices.filter { it in picked }
+                        answer(q, if (q.type == SurveyQuestionType.SINGLE_CHOICE) chosen.first() else chosen)
                     }
+                    SurveyQuestionType.TEXT -> Primary(next, enabled = text.isNotBlank()) { answer(q, text.trim()) }
                     SurveyQuestionType.APP_RATING -> if (askingFeedback) {
-                        TextBox(feedback)
                         Primary(stringResource(R.string.herald_survey_send), enabled = text.isNotBlank()) {
                             Herald.logSurveyAnswer(message, q.feedbackId, text.trim())
                             finish()
@@ -276,7 +343,6 @@ fun SurveyMessageView(message: InAppMessage, actions: InAppMessageActions, theme
                     }
                 }
             }
-            CloseButton(colors.text, actions, Modifier.align(Alignment.TopEnd))
         }
     }
 }
