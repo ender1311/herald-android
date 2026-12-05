@@ -60,6 +60,11 @@ object Herald {
     /** The current user's content cards, unexpired and not dismissed, in server order. */
     val contentCards: StateFlow<List<ContentCard>> = _contentCards.asStateFlow()
 
+    private val _banners = MutableStateFlow<List<Banner>>(emptyList())
+
+    /** The current user's banners, one per placement, unexpired. */
+    val banners: StateFlow<List<Banner>> = _banners.asStateFlow()
+
     private val _heraldId = MutableStateFlow<String?>(null)
 
     /**
@@ -163,6 +168,7 @@ object Herald {
                             sdkVersion = SDK_VERSION,
                             bundleId = app.packageName,
                             contentCards = _contentCards,
+                            banners = _banners,
                             heraldId = _heraldId,
                             mainDispatcher = Dispatchers.Main.immediate,
                             onRemoteConfigVersion = { remoteConfigVersion = it },
@@ -521,6 +527,26 @@ object Herald {
     @JvmStatic
     fun logVideoComplete(card: ContentCard) = submit { it.logCardVideo(card.id, completed = true) }
 
+    // Banners
+
+    /**
+     * The banner for [placement] (such as `"home_top"`), or null when there is none for this person. Banners sync at
+     * launch, when a session starts and every 30 minutes while the app is open.
+     */
+    @JvmStatic
+    fun banner(placement: String): Banner? {
+        val now = System.currentTimeMillis()
+        return banners.value.firstOrNull { it.placement == placement && (it.expiresAt == null || it.expiresAt > now) }
+    }
+
+    /** Only for custom displays (`BannerView` logs these): the banner was shown. Logged once per banner per session. */
+    @JvmStatic
+    fun logImpression(banner: Banner) = submit { it.logBannerImpression(banner) }
+
+    /** Only for custom displays (`BannerView` logs these): the banner was tapped. */
+    @JvmStatic
+    fun logClick(banner: Banner) = submit { it.logBannerClick(banner) }
+
     // In-app messages
 
     /**
@@ -715,6 +741,7 @@ object Herald {
                         delay((core?.options ?: options).flushIntervalSeconds.coerceAtLeast(1) * 1000)
                         try {
                             core?.flush()
+                            core?.syncIfStale()
                         } catch (e: Exception) {
                             HeraldLog.error("Periodic flush failed", e)
                         }

@@ -1,5 +1,6 @@
 package com.herald.sdk.internal
 
+import com.herald.sdk.Banner
 import com.herald.sdk.ButtonAction
 import com.herald.sdk.ButtonActionType
 import com.herald.sdk.ContentCard
@@ -30,6 +31,7 @@ import org.json.JSONObject
 internal data class MessagesPayload(
     val contentCards: List<ContentCard>,
     val inAppMessages: List<InAppMessage>,
+    val banners: List<Banner> = emptyList(),
 )
 
 /** Decodes `GET /api/v1/sdk/messages`. Malformed or unknown items are skipped, never fatal. */
@@ -41,6 +43,7 @@ internal object MessageParser {
         return MessagesPayload(
             contentCards = parseEach(data.arr("contentCards"), ::parseCard),
             inAppMessages = parseEach(data.arr("inAppMessages"), ::parseInApp),
+            banners = parseEach(data.arr("banners"), ::parseBanner),
         )
     }
 
@@ -56,6 +59,21 @@ internal object MessageParser {
 
     private inline fun <reified E : Enum<E>> enumOf(wire: String?, value: (E) -> String): E? =
         enumValues<E>().firstOrNull { value(it) == wire }
+
+    /** `id` and `placement` are required; every other field falls back to null. */
+    fun parseBanner(o: JSONObject): Banner? {
+        return Banner(
+            id = o.str("id") ?: return null,
+            placement = o.str("placement") ?: return null,
+            title = o.str("title"),
+            body = o.str("body"),
+            imageUrl = o.str("imageUrl"),
+            cta = o.str("cta"),
+            url = o.str("url"),
+            expiresAt = parseIso(o.str("expiresAt")),
+            decisionId = o.str("decisionId"),
+        )
+    }
 
     fun parseCard(o: JSONObject): ContentCard? {
         val id = o.str("id") ?: return null

@@ -68,6 +68,7 @@ internal class CoreHarness(
     val ids: Iterator<String> = generateSequence(1) { it + 1 }.map { "id-$it" }.iterator(),
 ) {
     val cards = MutableStateFlow<List<ContentCard>>(emptyList())
+    val banners = MutableStateFlow<List<Banner>>(emptyList())
     val heraldId = MutableStateFlow<String?>(null)
 
     fun newCore(
@@ -84,6 +85,7 @@ internal class CoreHarness(
         sdkVersion = "0.4.0",
         bundleId = "com.lumen.app",
         contentCards = cards,
+        banners = banners,
         heraldId = heraldId,
         clock = { clock.now },
         random = Random(42),

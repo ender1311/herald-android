@@ -1,5 +1,6 @@
 package com.herald.sdk.internal
 
+import com.herald.sdk.Banner
 import com.herald.sdk.ConsentBasis
 import com.herald.sdk.ContentCard
 import com.herald.sdk.ExternalPushCategory
@@ -40,6 +41,8 @@ internal class HeraldCore(
     private val sdkVersion: String,
     private val bundleId: String? = null,
     private val contentCards: MutableStateFlow<List<ContentCard>> = MutableStateFlow(emptyList()),
+    /** One per placement, unexpired; empty while the SDK is disabled. */
+    private val banners: MutableStateFlow<List<Banner>> = MutableStateFlow(emptyList()),
     /** Mirrors the persisted User ID for `Herald.heraldId`. */
     private val heraldId: MutableStateFlow<String?> = MutableStateFlow(null),
     private val clock: () -> Long = System::currentTimeMillis,
@@ -115,6 +118,12 @@ internal class HeraldCore(
     /** The server refused the app key: nothing is sent (and nothing dropped) until the next launch. */
     private var appKeyRejected = false
     private var activityPersistedAt = 0L
+
+    /** The synced banners, before the expiry and enabled filters. */
+    private var allBanners: List<Banner> = emptyList()
+
+    /** The last message sync that got an answer; a foreground or flush tick syncs again after [BANNER_SYNC_INTERVAL_MS]. */
+    private var lastSyncAt: Long? = null
 
     /** When the last sync push refreshed; one within [SYNC_PUSH_DEBOUNCE_MS] of it is skipped. */
     private var lastSyncPushAt: Long? = null
@@ -215,6 +224,7 @@ internal class HeraldCore(
             sessionTriggerDue = false
             trigger(TriggerEvent(TriggerType.SESSION_START))
         }
+        syncIfStale()
         // The refresh delay does not count deep sleep: drop cards that expired meanwhile and reschedule.
         refreshCards()
         showPendingIfPossible()
@@ -341,6 +351,7 @@ internal class HeraldCore(
         state.undeliveredIds.clear()
         engine.messages = emptyList()
         state.impressedCardIds.clear()
+        allBanners = emptyList()
         publishCards(emptyList())
         if (engine.onScreen != null) {
             engine.markDismissed()
@@ -843,6 +854,7 @@ internal class HeraldCore(
         } catch (e: Exception) {
             return HeraldLog.info("Message sync failed (${e.javaClass.simpleName}); using cached messages")
         }
+        if (response.status == 200 || response.status == 304) lastSyncAt = clock()
         when (response.status) {
             304 -> HeraldLog.debug("Messages unchanged")
             200 -> {
@@ -872,6 +884,7 @@ internal class HeraldCore(
     }
 
     private fun apply(payload: MessagesPayload) {
+        allBanners = payload.banners
         // Cached cards stay hidden while the SDK is disabled.
         publishCards(if (!state.enabled) emptyList() else payload.contentCards.filter { !it.dismissed && it.id !in state.dismissedCardIds })
         engine.messages = payload.inAppMessages
@@ -887,6 +900,8 @@ internal class HeraldCore(
         val now = clock()
         val live = cards.filter { it.expiresAt == null || it.expiresAt > now }
         contentCards.value = live
+        // Banners follow every card publish, so they get the same enable, user and expiry changes. Same rule as iOS.
+        banners.value = if (!state.enabled) emptyList() else allBanners.filter { it.expiresAt == null || it.expiresAt > now }
         scheduleCardRefresh?.invoke(live.mapNotNull { it.expiresAt }.minOrNull()?.let { it - now })
     }
 
@@ -945,6 +960,31 @@ internal class HeraldCore(
             put("messageId", messageId).put("kind", kind).put("action", action)
                 .putOpt("decisionId", decision).putOpt("buttonId", buttonId)
         }
+    }
+
+    // endregion
+
+    // region banners
+
+    /** Logged once per banner per session, however many views show it (the card set: both are Herald message ids). */
+    fun logBannerImpression(banner: Banner) {
+        if (!state.enabled) return
+        ensureSession(clock())
+        if (banner.id in state.impressedCardIds) return
+        logInteraction(banner.id, "banner", "impression", banner.decisionId)
+        state.impressedCardIds.add(banner.id)
+        state.save()
+    }
+
+    fun logBannerClick(banner: Banner) {
+        if (!state.enabled) return
+        logInteraction(banner.id, "banner", "click", banner.decisionId)
+    }
+
+    /** Banners stay fresh while the app is open: a sync when the last one is [BANNER_SYNC_INTERVAL_MS] old. */
+    fun syncIfStale() {
+        val last = lastSyncAt ?: return
+        if (state.enabled && clock() - last >= BANNER_SYNC_INTERVAL_MS) syncMessages()
     }
 
     // endregion
@@ -1136,6 +1176,7 @@ internal class HeraldCore(
         const val MAX_EVENT_BYTES = 32 * 1024
         const val MAX_RECENT_OPENS = 50
         const val SYNC_PUSH_DEBOUNCE_MS = 30_000L
+        const val BANNER_SYNC_INTERVAL_MS = 30 * 60_000L
         const val CONFIG_FETCH_INTERVAL_MS = 3_600_000L
         val DELIVERY_TYPES = setOf("push_token", "subscription")
         private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
