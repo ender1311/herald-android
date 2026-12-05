@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -37,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -99,58 +106,82 @@ fun ScreensMessageView(message: InAppMessage, actions: InAppMessageActions, them
         }
     }
 
-    Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
-        Column(Modifier.fillMaxSize()) {
+    val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                 val page = screens.pages[index]
                 val progress = stringResource(R.string.herald_screens_progress, index + 1, screens.pages.size)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    page.imageUrl?.let { CardImage(it, description = null, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) }
-                    Column(Modifier.padding(theme.spacing * 1.5f)) {
-                        Spacer(Modifier.height(if (page.imageUrl == null) 48.dp else 0.dp))
-                        Text(
-                            page.title,
-                            style = theme.typography.title,
-                            color = colors.text,
-                            modifier = Modifier.fillMaxWidth().semantics(properties = headerSemantics).semantics {
-                                if (screens.pages.size > 1) stateDescription = progress
-                            },
-                        )
-                        page.body?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text(it, style = theme.typography.body, color = colors.text, modifier = Modifier.fillMaxWidth())
-                        }
-                        Spacer(Modifier.height(theme.spacing))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            page.buttons.forEachIndexed { k, button ->
-                                Button(
-                                    onClick = { tap(button, index) },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(colors.cornerRadius),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (k == 0) colors.button else androidx.compose.ui.graphics.Color.Transparent,
-                                        contentColor = if (k == 0) colors.buttonText else colors.text,
-                                    ),
-                                ) { Text(button.text, style = theme.typography.button) }
+                // The image full-bleed to the top edge (a soft dark gradient keeps Skip and the status bar readable),
+                // then the title and body (scrolling at large text), and the buttons pinned above the dots.
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        if (page.imageUrl != null) {
+                            Box {
+                                CardImage(page.imageUrl, description = null, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+                                Box(
+                                    Modifier.fillMaxWidth().height(safeTop + 64.dp)
+                                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
+                                )
                             }
+                        } else {
+                            Spacer(Modifier.height(safeTop + 56.dp))
+                        }
+                        Column(Modifier.padding(horizontal = theme.spacing * 1.5f).padding(top = theme.spacing)) {
+                            Text(
+                                page.title,
+                                style = theme.typography.title,
+                                color = colors.text,
+                                modifier = Modifier.fillMaxWidth().semantics(properties = headerSemantics).semantics {
+                                    if (screens.pages.size > 1) stateDescription = progress
+                                },
+                            )
+                            page.body?.let {
+                                Spacer(Modifier.height(6.dp))
+                                Text(it, style = theme.typography.body, color = colors.text, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                    Column(
+                        Modifier.padding(horizontal = theme.spacing * 1.5f).padding(top = theme.spacing),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        page.buttons.forEachIndexed { k, button ->
+                            Button(
+                                onClick = { tap(button, index) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(colors.cornerRadius),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (k == 0) colors.button else Color.Transparent,
+                                    contentColor = if (k == 0) colors.buttonText else colors.text,
+                                ),
+                            ) { Text(button.text, style = theme.typography.button) }
                         }
                     }
                 }
             }
             if (screens.pages.size > 1) {
                 Row(
-                    Modifier.align(Alignment.CenterHorizontally).padding(bottom = theme.spacing).clearAndSetSemantics {},
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = theme.spacing / 2, bottom = theme.spacing).clearAndSetSemantics {},
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     screens.pages.indices.forEach { i ->
                         Box(Modifier.size(8.dp).background(colors.text.copy(alpha = if (i == pager.currentPage) 1f else 0.25f), CircleShape))
                     }
                 }
+            } else {
+                Spacer(Modifier.height(theme.spacing))
             }
         }
-        if (screens.skippable) {
-            TextButton(onClick = actions::dismiss, modifier = Modifier.align(Alignment.TopEnd).heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.herald_screens_skip), style = theme.typography.button, color = colors.text)
+        // Skip leaves with the last page: there, the page's own buttons end the flow.
+        if (screens.skippable && pager.currentPage < screens.pages.lastIndex) {
+            val onImage = screens.pages[pager.currentPage].imageUrl != null
+            TextButton(
+                onClick = actions::dismiss,
+                modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.herald_screens_skip), style = theme.typography.button, color = if (onImage) Color.White else colors.text)
             }
         }
     }
