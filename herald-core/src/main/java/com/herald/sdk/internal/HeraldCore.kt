@@ -45,6 +45,8 @@ internal class HeraldCore(
     private val banners: MutableStateFlow<List<Banner>> = MutableStateFlow(emptyList()),
     /** Mirrors the persisted User ID for `Herald.heraldId`. */
     private val heraldId: MutableStateFlow<String?> = MutableStateFlow(null),
+    /** Mirrors the synced experiences for `Herald.experience`. */
+    private val experiences: MutableStateFlow<Map<String, ExperienceVariant>> = MutableStateFlow(emptyMap()),
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
     private val newId: () -> String = { UUID.randomUUID().toString() },
@@ -124,6 +126,10 @@ internal class HeraldCore(
 
     /** The last message sync that got an answer; a foreground or flush tick syncs again after [BANNER_SYNC_INTERVAL_MS]. */
     private var lastSyncAt: Long? = null
+
+    /** Experience keys already reported as viewed in [viewedSession]: `experience_viewed` goes once per session. */
+    private var viewedSession: String? = null
+    private val viewedKeys = mutableSetOf<String>()
 
     /** When the last sync push refreshed; one within [SYNC_PUSH_DEBOUNCE_MS] of it is skipped. */
     private var lastSyncPushAt: Long? = null
@@ -350,6 +356,7 @@ internal class HeraldCore(
         // lastShown stays: display history is keyed per user and only wipeData clears it.
         state.undeliveredIds.clear()
         engine.messages = emptyList()
+        experiences.value = emptyMap()
         state.impressedCardIds.clear()
         allBanners = emptyList()
         publishCards(emptyList())
@@ -474,6 +481,21 @@ internal class HeraldCore(
         }
         enqueue("track") { put("name", name).put("properties", props).putOpt("schemaVersion", version) }
         trigger(TriggerEvent(TriggerType.EVENT, name, properties))
+    }
+
+    /**
+     * `experience_viewed { key, variant }`, once per session per key: Herald credits a variant's goal only to people
+     * who saw it. Same rule as iOS.
+     */
+    fun experienceViewed(key: String, variant: String) {
+        if (!state.enabled) return
+        ensureSession(clock())
+        if (viewedSession != state.sessionId) {
+            viewedSession = state.sessionId
+            viewedKeys.clear()
+        }
+        if (!viewedKeys.add(key)) return
+        enqueue("track") { put("name", "experience_viewed").put("properties", JSONObject().put("key", key).put("variant", variant)) }
     }
 
     /** [automatic]: recorded by the SDK itself, only with `trackExternalPushes` on. */
@@ -888,6 +910,7 @@ internal class HeraldCore(
         // Cached cards stay hidden while the SDK is disabled.
         publishCards(if (!state.enabled) emptyList() else payload.contentCards.filter { !it.dismissed && it.id !in state.dismissedCardIds })
         engine.messages = payload.inAppMessages
+        experiences.value = payload.experiences
         val ids = payload.inAppMessages.map { it.id }.toSet()
         if (state.undeliveredIds.retainAll(ids)) state.save()
     }

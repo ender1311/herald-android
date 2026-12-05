@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.herald.sdk.internal.AndroidDeviceContext
+import com.herald.sdk.internal.ExperienceVariant
 import com.herald.sdk.internal.ForegroundTracker
 import com.herald.sdk.internal.HeraldCore
 import com.herald.sdk.internal.HeraldLog
@@ -66,6 +67,7 @@ object Herald {
     val banners: StateFlow<List<Banner>> = _banners.asStateFlow()
 
     private val _heraldId = MutableStateFlow<String?>(null)
+    private val _experiences = MutableStateFlow<Map<String, ExperienceVariant>>(emptyMap())
 
     /**
      * The identified person's User ID (`XXXX-XXXX`), which support can search on People. Show it on a settings or
@@ -170,6 +172,7 @@ object Herald {
                             contentCards = _contentCards,
                             banners = _banners,
                             heraldId = _heraldId,
+                            experiences = _experiences,
                             mainDispatcher = Dispatchers.Main.immediate,
                             onRemoteConfigVersion = { remoteConfigVersion = it },
                         ).also {
@@ -210,6 +213,21 @@ object Herald {
      */
     @JvmStatic
     fun reset() = submit { it.reset() }
+
+    // Experiences
+
+    /**
+     * The signed-in person's value for an experience set up in the Herald console (for example "onboarding_flow"),
+     * from the last sync, so it works offline. Null before the first sync, for an unknown key, and for people who aren't
+     * signed in (unless a winner was made the default): keep your app's own default then. Reading a value reports
+     * `experience_viewed` once per session, so only people who saw a variant count toward its results.
+     */
+    @JvmStatic
+    fun experience(key: String): Map<String, Any?>? {
+        val entry = _experiences.value[key] ?: return null
+        submit { it.experienceViewed(key, entry.variant) }
+        return entry.value
+    }
 
     // Events
 

@@ -32,7 +32,12 @@ internal data class MessagesPayload(
     val contentCards: List<ContentCard>,
     val inAppMessages: List<InAppMessage>,
     val banners: List<Banner> = emptyList(),
+    /** Experience key → the person's variant; a malformed entry is skipped. */
+    val experiences: Map<String, ExperienceVariant> = emptyMap(),
 )
+
+/** One experience as the server assigned it: `{ "variant": "B", "value": { … } }`. */
+internal data class ExperienceVariant(val variant: String, val value: Map<String, Any?>)
 
 /** Decodes `GET /api/v1/sdk/messages`. Malformed or unknown items are skipped, never fatal. */
 internal object MessageParser {
@@ -44,7 +49,23 @@ internal object MessageParser {
             contentCards = parseEach(data.arr("contentCards"), ::parseCard),
             inAppMessages = parseEach(data.arr("inAppMessages"), ::parseInApp),
             banners = parseEach(data.arr("banners"), ::parseBanner),
+            experiences = parseExperiences(data.obj("experiences")),
         )
+    }
+
+    private fun parseExperiences(o: JSONObject?): Map<String, ExperienceVariant> {
+        if (o == null) return emptyMap()
+        return o.keys().asSequence().mapNotNull { key ->
+            val entry = o.optJSONObject(key)
+            val variant = entry?.str("variant")
+            val value = entry?.obj("value")
+            if (variant == null || value == null) {
+                HeraldLog.warn("Skipping malformed experience $key")
+                null
+            } else {
+                key to ExperienceVariant(variant, value.toMap())
+            }
+        }.toMap()
     }
 
     private fun <T> parseEach(array: JSONArray?, parse: (JSONObject) -> T?): List<T> {

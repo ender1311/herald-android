@@ -70,6 +70,7 @@ internal class CoreHarness(
     val cards = MutableStateFlow<List<ContentCard>>(emptyList())
     val banners = MutableStateFlow<List<Banner>>(emptyList())
     val heraldId = MutableStateFlow<String?>(null)
+    val experiences = MutableStateFlow<Map<String, com.herald.sdk.internal.ExperienceVariant>>(emptyMap())
 
     fun newCore(
         context: DeviceContext = fixtureContext,
@@ -87,6 +88,7 @@ internal class CoreHarness(
         contentCards = cards,
         banners = banners,
         heraldId = heraldId,
+        experiences = experiences,
         clock = { clock.now },
         random = Random(42),
         newId = { ids.next() },
