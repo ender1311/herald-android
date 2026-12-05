@@ -10,11 +10,15 @@ import com.herald.sdk.InAppContent
 import com.herald.sdk.InAppMessage
 import com.herald.sdk.InAppMessageType
 import com.herald.sdk.InAppStyle
+import com.herald.sdk.InAppSurvey
 import com.herald.sdk.InAppTrigger
 import com.herald.sdk.MediaCredit
 import com.herald.sdk.PropertyFilter
 import com.herald.sdk.ReEligibility
 import com.herald.sdk.ReEligibilityMode
+import com.herald.sdk.SurveyQuestion
+import com.herald.sdk.SurveyQuestionType
+import com.herald.sdk.SurveyThankYou
 import com.herald.sdk.TriggerType
 import org.json.JSONArray
 import org.json.JSONObject
@@ -103,8 +107,10 @@ internal object MessageParser {
             videoUrl = c.str("videoUrl"),
             videoPosterUrl = c.str("videoPosterUrl"),
             credit = c.obj("credit")?.let(::parseCredit),
+            survey = c.obj("survey")?.let(::parseSurvey),
         )
         if (type == InAppMessageType.HTML && content.html == null) return null
+        if (type == InAppMessageType.SURVEY && content.survey == null) return null
         val s = o.obj("style") ?: JSONObject()
         return InAppMessage(
             id = id,
@@ -123,6 +129,22 @@ internal object MessageParser {
             ),
             decisionId = o.str("decisionId"),
         )
+    }
+
+    /** Strict, as on iOS: an unknown question type or a choice question without 2 choices voids the survey. */
+    private fun parseSurvey(s: JSONObject): InAppSurvey? {
+        val list = s.arr("questions") ?: return null
+        val questions = (0 until list.length()).map { i ->
+            val q = list.optJSONObject(i) ?: return null
+            val type = enumOf<SurveyQuestionType>(q.str("type")) { it.wire } ?: return null
+            val choices = q.arr("choices")?.let { a -> (0 until a.length()).map { a.opt(it) as? String ?: return null } } ?: emptyList()
+            val choice = type == SurveyQuestionType.SINGLE_CHOICE || type == SurveyQuestionType.MULTIPLE_CHOICE
+            if (choice && choices.size < 2) return null
+            SurveyQuestion(key = q.str("key") ?: return null, type = type, prompt = q.str("prompt") ?: return null, choices = choices)
+        }
+        if (questions.isEmpty()) return null
+        val thanks = s.obj("thankYou")?.let { t -> t.str("title")?.let { SurveyThankYou(it, t.str("body")) } }
+        return InAppSurvey(id = s.str("id") ?: return null, key = s.str("key") ?: return null, questions = questions, thankYou = thanks)
     }
 
     private fun parseTrigger(t: JSONObject): InAppTrigger? {

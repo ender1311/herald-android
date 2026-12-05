@@ -5,4 +5,18 @@
     <string name="herald_play_video">Play video</string>
     <string name="herald_dismiss">Dismiss</string>
     <string name="herald_feed_empty">No updates right now</string>
+    <string name="herald_survey_next">Next</string>
+    <string name="herald_survey_submit">Submit</string>
+    <string name="herald_survey_done">Done</string>
+    <string name="herald_survey_send">Send</string>
+    <string name="herald_survey_yes">Yes</string>
+    <string name="herald_survey_not_really">Not really</string>
+    <string name="herald_survey_not_likely">Not likely</string>
+    <string name="herald_survey_very_likely">Very likely</string>
+    <string name="herald_survey_feedback">What could we do better?</string>
+    <string name="herald_survey_progress">%1$d of %2$d</string>
+    <plurals name="herald_survey_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
 </resources>

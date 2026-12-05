@@ -528,6 +528,20 @@ object Herald {
     fun showNext() = submit { it.showNext() }
 
     /**
+     * Only for custom displays (herald-ui logs these): one answer to a survey message's question. Sends
+     * `survey_answered` (`surveyId`, `questionId`, `answer`) and sets the person attribute
+     * `survey.<survey key>.<questionId>` to the answer, plus `nps_score` for an NPS question. An app rating's feedback
+     * goes under [SurveyQuestion.feedbackId].
+     */
+    @JvmStatic
+    fun logSurveyAnswer(message: InAppMessage, questionId: String, answer: Any) {
+        val survey = message.content.survey ?: return
+        track("survey_answered", mapOf("surveyId" to survey.id, "questionId" to questionId, "answer" to answer))
+        val nps = survey.questions.firstOrNull { it.key == questionId }?.type == SurveyQuestionType.NPS
+        setAttributes(mapOf("survey.${survey.key}.$questionId" to answer) + if (nps) mapOf("nps_score" to answer) else emptyMap())
+    }
+
+    /**
      * Debug and preview only, not for production use: replaces the current cards and in-app messages in
      * memory with a `GET /api/v1/sdk/messages` response body (for example the shared `messages.json`
      * fixture). Nothing is persisted; the next sync replaces them.

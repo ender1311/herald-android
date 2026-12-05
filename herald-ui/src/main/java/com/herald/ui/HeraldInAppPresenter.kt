@@ -188,7 +188,7 @@ class HeraldInAppPresenter @JvmOverloads constructor(
             reducedMotion -> EnterTransition.None
             message.type == InAppMessageType.SLIDEUP ->
                 slideInVertically { if (message.slidesFromTop) -it else it } + fadeIn()
-            message.type == InAppMessageType.MODAL -> fadeIn() + scaleIn(initialScale = 0.92f)
+            message.type == InAppMessageType.MODAL || message.type == InAppMessageType.SURVEY -> fadeIn() + scaleIn(initialScale = 0.92f)
             else -> fadeIn()
         }
 
@@ -196,7 +196,7 @@ class HeraldInAppPresenter @JvmOverloads constructor(
             reducedMotion -> ExitTransition.None
             message.type == InAppMessageType.SLIDEUP ->
                 slideOutVertically { if (message.slidesFromTop) -it else it } + fadeOut()
-            message.type == InAppMessageType.MODAL -> fadeOut() + scaleOut(targetScale = 0.92f)
+            message.type == InAppMessageType.MODAL || message.type == InAppMessageType.SURVEY -> fadeOut() + scaleOut(targetScale = 0.92f)
             else -> fadeOut()
         }
 
@@ -251,4 +251,5 @@ private fun defaultContent(type: InAppMessageType): InAppMessageContent = when (
     InAppMessageType.MODAL -> { message, actions -> ModalMessageView(message, actions, LocalHeraldTheme.current) }
     InAppMessageType.FULL -> { message, actions -> FullScreenMessageView(message, actions, LocalHeraldTheme.current) }
     InAppMessageType.HTML -> { message, actions -> HtmlMessageView(message, actions, LocalHeraldTheme.current) }
+    InAppMessageType.SURVEY -> { message, actions -> SurveyMessageView(message, actions, LocalHeraldTheme.current) }
 }

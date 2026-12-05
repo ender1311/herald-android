@@ -213,7 +213,7 @@ private fun MessageButtons(message: InAppMessage, colors: MessageColors, theme: 
 }
 
 @Composable
-private fun CloseButton(tint: Color, actions: InAppMessageActions, modifier: Modifier = Modifier, size: Dp = 48.dp) {
+internal fun CloseButton(tint: Color, actions: InAppMessageActions, modifier: Modifier = Modifier, size: Dp = 48.dp) {
     IconButton(onClick = actions::dismiss, modifier = modifier.size(size)) {
         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.herald_close), tint = tint)
     }

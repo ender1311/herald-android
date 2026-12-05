@@ -7,6 +7,8 @@ enum class InAppMessageType(internal val wire: String) {
     MODAL("modal"),
     FULL("full"),
     HTML("html"),
+    /** Questions in [InAppContent.survey]. */
+    SURVEY("survey"),
 }
 
 enum class TriggerType(internal val wire: String) {
@@ -52,7 +54,31 @@ data class InAppContent(
     val videoPosterUrl: String? = null,
     /** Who made the stock photo or video, for apps that show a credit. */
     val credit: MediaCredit? = null,
+    /** The questions of a [InAppMessageType.SURVEY] message. */
+    val survey: InAppSurvey? = null,
 )
+
+/**
+ * Answers: NPS 0 to 10 and RATING 1 to 5 as numbers, SINGLE_CHOICE and TEXT as strings, MULTIPLE_CHOICE as a list of
+ * strings, APP_RATING as "yes" or "no".
+ */
+enum class SurveyQuestionType(internal val wire: String) {
+    NPS("nps"), RATING("rating"), SINGLE_CHOICE("single_choice"), MULTIPLE_CHOICE("multiple_choice"), TEXT("text"), APP_RATING("app_rating"),
+}
+
+/** [prompt] may hold `{app}`, the app's name. */
+data class SurveyQuestion(val key: String, val type: SurveyQuestionType, val prompt: String, val choices: List<String> = emptyList()) {
+    /** The question id an app rating's "No" feedback is sent under. */
+    val feedbackId: String get() = "${key}_feedback"
+}
+
+data class SurveyThankYou(val title: String, val body: String?)
+
+/**
+ * A survey message's 1 to 3 questions. [id] is the campaign the answers belong to; [key] names the person
+ * attributes `survey.<key>.<question key>`. Send answers with [Herald.logSurveyAnswer].
+ */
+data class InAppSurvey(val id: String, val key: String, val questions: List<SurveyQuestion>, val thankYou: SurveyThankYou?)
 
 /** Null fields mean "use the app theme". Colors are hex strings such as "#101828". */
 data class InAppStyle(
