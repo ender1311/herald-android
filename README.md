@@ -28,9 +28,9 @@ Then the modules:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.ender1311.herald-android:herald-core:0.6.0")
-    implementation("com.github.ender1311.herald-android:herald-ui:0.6.0")
-    implementation("com.github.ender1311.herald-android:herald-fcm:0.6.0")
+    implementation("com.github.ender1311.herald-android:herald-core:0.7.0")
+    implementation("com.github.ender1311.herald-android:herald-ui:0.7.0")
+    implementation("com.github.ender1311.herald-android:herald-fcm:0.7.0")
 }
 ```
 
@@ -96,7 +96,7 @@ https://heraldsdk.com/docs/push-notifications/pushes-your-app-sends
 
 ## Geofences
 
-0.7.0, not released yet. Add `herald-geofence`, declare and request `ACCESS_FINE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` in your own flow, then call `Herald.enableGeofences()` after `configure` at every launch. The SDK never asks for permission and reads no location before that call. It registers the app's geofences (Settings, Geofences in the console, at most 100) with Play Services and sends `$geofence_enter` / `$geofence_exit`. Guide: https://heraldsdk.com/docs/concepts/geofences
+From 0.7.0. Add `herald-geofence`, declare and request `ACCESS_FINE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` in your own flow, then call `Herald.enableGeofences()` after `configure` at every launch. The SDK never asks for permission and reads no location before that call. It registers the app's geofences (Settings, Geofences in the console, at most 100) with Play Services and sends `$geofence_enter` / `$geofence_exit`. Guide: https://heraldsdk.com/docs/concepts/geofences
 
 ## License
 

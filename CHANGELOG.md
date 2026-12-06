@@ -4,8 +4,6 @@ Releases follow the policy on [Versioning and support](https://heraldsdk.com/doc
 
 ## 0.7.0
 
-Not released yet.
-
 ### Added
 
 - Member preferences: `suspend fun getPreferences(): HeraldPreferences` and `suspend fun setPreference(category, channel, enabled)` read and change the signed-in person's message preferences (`/api/v1/sdk/preferences`), so the app can build its own preference screen. `HeraldPreferences` has the categories the app shows on its preference page, the app's channels, the person's opt-outs and `isEnabled(category, channel)`. Errors are `HeraldPreferencesException` (`NotConfigured`, `NotIdentified`, `Http(status)`).
